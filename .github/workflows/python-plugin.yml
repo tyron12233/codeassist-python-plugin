@@ -118,25 +118,19 @@ jobs:
         if: env.TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.apks.outputs.version }}
         run: |
           gh release upload "$TAG" dist/*.apk --clobber
-          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG"
-          arm64="CodeAssist-Python-Plugin-$VERSION-arm64-v8a.apk"
-          x86="CodeAssist-Python-Plugin-$VERSION-x86_64.apk"
-          {
-            echo "Attached to [$TAG](https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG)."
-            echo
-            echo "Catalog update (Supabase SQL editor):"
-            echo
-            echo '```sql'
-            echo "update public.plugin_catalog set"
-            echo "  version = '$VERSION',"
-            echo "  download_url = '$base/$arm64',"
-            echo "  size_bytes = $(stat -c %s "dist/$arm64"),"
-            echo "  page_url = 'https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG',"
-            echo "  abi_downloads = '{\"arm64-v8a\": {\"url\": \"$base/$arm64\", \"size\": $(stat -c %s "dist/$arm64")}, \"x86_64\": {\"url\": \"$base/$x86\", \"size\": $(stat -c %s "dist/$x86")}}'::jsonb,"
-            echo "  updated_at = now()"
-            echo "where id = 'dev.codeassist.python';"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Attached to [$TAG](https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG)." >> "$GITHUB_STEP_SUMMARY"
+
+  # The app's Get plugins page: this version, with the release notes' first bullets as "What's new". The
+  # "Publish to the catalog" workflow does the same by hand, without building anything.
+  catalog:
+    name: Publish to the catalog
+    needs: plugin
+    if: ${{ !cancelled() && needs.plugin.result == 'success' && (github.event.release.tag_name || inputs.tag) && !github.event.release.prerelease }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: tyron12233/CodeAssist/.github/workflows/publish-plugin.yml@main
+    with:
+      tag: ${{ github.event.release.tag_name || inputs.tag }}
