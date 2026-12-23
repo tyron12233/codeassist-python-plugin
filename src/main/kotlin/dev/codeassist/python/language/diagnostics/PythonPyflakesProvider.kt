@@ -23,10 +23,8 @@ import kotlinx.coroutines.delay
  * The IDE merges these with the language server's syntax errors, so a file can show a syntax error and
  * several pyflakes warnings at once. A file that does not parse yields nothing from here.
  *
- * Also the lazy trigger for installing a module's `requirements.txt`: the first diagnostics pass over a
- * module with an out-of-date manifest starts a background install, mirroring the C# plugin's
- * `CsDiagnosticProvider` calling its restorer's `pending()`/`restoreInBackground()`. [PythonPackageWatcher]
- * is the other trigger, for a save that happens with no file open to analyze.
+ * A pass over a module whose manifest is out of date also starts a background install, for a manifest that
+ * changed while the project was closed. [PythonPackageWatcher] sees the changes made while it is open.
  */
 internal class PythonPyflakesProvider(
     private val sdk: PythonSdk,
@@ -42,12 +40,9 @@ internal class PythonPyflakesProvider(
     private val analyzer = AnalyzerId("pyflakes")
     private val requests = LatestRequests()
 
-    // Single-slot cache keyed by exact buffer text: an edit that changes nothing semantically (caret move,
-    // undo back to the same text) re-triggers analysis but shouldn't re-spawn/re-ask the worker for an
-    // identical source. One slot, not one per file: this provider instance is shared across every open
-    // file, so the cache only helps the most recently analyzed one - the common case is a single active
-    // editor. Text+result held in one object so a concurrent diagnose() for another file can never observe
-    // one updated without the other (two separate @Volatile fields could race between the two writes).
+    // The last text checked and its findings, since an unchanged buffer is analyzed again after a caret move or an
+    // undo. One object, so another file's concurrent pass never sees
+    // one of the two without the other.
     private class Cached(val text: String, val result: List<Diagnostic>)
 
     @Volatile

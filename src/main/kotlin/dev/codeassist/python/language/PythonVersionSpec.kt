@@ -4,7 +4,7 @@ package dev.codeassist.python.language
  * A minimal, dependency-free check of PEP 621's `requires-python` (e.g. `">=3.9,<4.0"`) against the bundled
  * interpreter's release.
  *
- * Supports `==`, `!=`, `<=`, `>=`, `<`, `>`, and `~=` on dotted release segments (`1.2.3`) — the operators
+ * Supports `==`, `!=`, `<=`, `>=`, `<`, `>`, and `~=` on dotted release segments (`1.2.3`): the operators
  * used by the overwhelming majority of real `requires-python` values. This is deliberately NOT a full PEP 440
  * implementation: pre-releases, post-releases, local versions, and wildcard segments (`3.9.*`) are not
  * understood. An unparseable clause, or any part of a spec this doesn't recognize, is treated as satisfied

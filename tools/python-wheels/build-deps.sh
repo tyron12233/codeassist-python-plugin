@@ -40,6 +40,12 @@ library() {
     cmake --build "$src/$1/out" -j4
     cmake --install "$src/$1/out"
   } > "$here/build/log/$abi-$1.log" 2>&1 || { echo "FAILED $1, see build/log/$abi-$1.log" >&2; exit 1; }
+  # Linked into Pillow, so its wheel has to carry their terms (build-wheel.sh adds them).
+  mkdir -p "$prefix/licenses"
+  local terms
+  for terms in LICENSE.md LICENSE.TXT docs/FTL.TXT COPYING PATENTS; do
+    [[ ! -f "$src/$1/$terms" ]] || cp "$src/$1/$terms" "$prefix/licenses/$1-$(basename "$terms")"
+  done
   echo "built $1 $2 for $abi"
 }
 

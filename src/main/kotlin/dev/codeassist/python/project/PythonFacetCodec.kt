@@ -6,10 +6,8 @@ import dev.ide.model.FacetCodec
  * Round-trips [PythonFacet] through the `[python]` table of `module.toml`, the way `AndroidFacetCodec`
  * round-trips `AndroidFacet` through `[android]`.
  *
- * `name`/`version` are omitted when unset (absent key, not null — see [FacetCodec]'s own doc comment) so an
- * in-memory facet with no `pyproject.toml` behind it compares structurally equal to a reload. `dependencies`
- * is always emitted, even empty: Module Settings derives its editable list from the encoded map, and a key
- * that only appears once a dependency exists would leave no field to add the first one from.
+ * An unset `name` or `version` is left out, so a facet with no `pyproject.toml` behind it equals its reload.
+ * `dependencies` is always written: Module Settings takes its editable fields from the encoded map.
  */
 object PythonFacetCodec : FacetCodec<PythonFacet> {
     override val key

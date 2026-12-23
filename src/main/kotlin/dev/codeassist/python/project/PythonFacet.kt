@@ -44,7 +44,7 @@ data class PythonFacet(
         get() = KEY
 
     companion object {
-        /** The single shared key — facet lookup is identity-based, so always reference this instance. */
+        /** The shared key. Facets are looked up by the identity of the key. */
         val KEY = FacetKey<PythonFacet>("python")
     }
 }

@@ -10,16 +10,10 @@ import java.nio.file.Path
 import java.util.Properties
 
 /**
- * The entry point the user chose for a module on its Run card in Module Settings, mirroring the C# plugin's
- * `CsWorkspace`/`CsRunConfig` (merged into one file here: Python needs none of `CsWorkspace`'s reanalysis
- * bookkeeping).
+ * What the user set for a module's runs in Module Settings.
  *
- * Asked of the host through `RunSettings` (SPI 3.7.0) once a workspace has been seen — the plugin does not
- * receive one at `register()` time, only through [dev.ide.lang.CompilationContextProvider.contextFor], which
- * is why [PythonContextProvider] exists purely to catch it. A host older than 3.7.0, or before a workspace has
- * been seen, falls back to the IDE's own `<project>/.platform/settings.properties`, key
- * `module.pythonEntry.<module id>` — the same file (and the same fallback shape) the C# plugin reads, under
- * its own key.
+ * Asked of the host's `RunSettings` (SPI 3.7.0) once [PythonContextProvider] has seen a workspace. Before that the
+ * entry point is read from the project's `.platform/settings.properties`, key `module.pythonEntry.<module id>`.
  */
 internal object PythonRunSettings {
 
@@ -47,11 +41,8 @@ internal object PythonRunSettings {
     }
 
     /**
-     * Requests another analysis pass for all open files. Used after a `requirements.txt` install: the source
-     * files have not changed, but names that were unresolved may now exist (for diagnostics providers like
-     * `PythonPyflakesProvider` — NOT for the already-running language server, which does not re-read its
-     * sys.path; see `PythonLanguageServer`'s doc comment). A no-op until a workspace has been seen, or on a
-     * host older than SPI 3.5.0.
+     * Requests another analysis pass for all open files, for example after an install made more names resolvable.
+     * Does nothing until a workspace has been seen.
      */
     fun reanalyzeOpenFiles() {
         runCatching {
@@ -59,7 +50,7 @@ internal object PythonRunSettings {
         }
     }
 
-    /** The configured entry point for [module] — a path relative to [moduleDir] — or null when none is set. */
+    /** The configured entry point for [module], a path relative to [moduleDir], or null when none is set. */
     fun entryPoint(module: Module, moduleDir: Path): String? {
         val fromWorkspace = entryPoints
             ?.let { runCatching { it(module) }.getOrNull() }
@@ -69,7 +60,7 @@ internal object PythonRunSettings {
         return fromWorkspace ?: propertyOverride("module.pythonEntry.${module.id.value}", moduleDir)
     }
 
-    /** The working directory for [module]'s runs — a path relative to [moduleDir] — or null for the module folder. */
+    /** The working directory for [module]'s runs, a path relative to [moduleDir], or null for the module folder. */
     fun workingDir(module: Module, moduleDir: Path): String? =
         propertyOverride("module.pythonWorkingDir.${module.id.value}", moduleDir)
 
@@ -83,7 +74,7 @@ internal object PythonRunSettings {
             ?.let(::splitArguments)
             ?: emptyList()
 
-    /** The file fed to [module]'s runs as standard input — a path relative to [moduleDir] — or null for the console. */
+    /** The file fed to [module]'s runs as standard input, a path relative to [moduleDir], or null for the console. */
     fun stdinFile(module: Module, moduleDir: Path): String? =
         propertyOverride("module.pythonStdin.${module.id.value}", moduleDir)
 

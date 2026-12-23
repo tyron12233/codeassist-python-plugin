@@ -54,9 +54,12 @@ internal class PythonTestProvider(private val sdk: PythonSdk) : TestProvider {
         if (!file.startsWith(dir) || !PythonMains.isTestFile(file, pytest)) return emptyList()
 
         val suite = suiteOf(dir, file)
-        return PythonTestScan.targets(text, dir, pytest = pytest).map {
+        val declared = PythonTestScan.targets(text, dir, pytest = pytest).map {
             TestDeclaration(it.name, it.offset, "$suite#${it.name}", group = it.isClass)
         }
+        // The file itself, on its first line; the IDE's "Run tests in this file" runs this one.
+        val firstLineIsFree = declared.isNotEmpty() && '\n' in text.take(declared.first().offset)
+        return if (firstLineIsFree) listOf(TestDeclaration(suite, 0, suite, group = true)) + declared else declared
     }
 
     override fun run(module: Module, targets: List<String>, project: Project, ctx: BuildContext): RunAction {

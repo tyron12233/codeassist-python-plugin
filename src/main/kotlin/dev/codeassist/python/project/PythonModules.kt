@@ -3,21 +3,13 @@ package dev.codeassist.python.project
 import dev.ide.model.Module
 
 /**
- * The modules this plugin has been handed, by folder, so a file path can be traced to its module.
+ * The modules this plugin has been handed, by folder, so that a file's path leads to its module.
  *
- * The editor's decoration pass (the Run gutter) gets only a path, and a run mark needs the module's name
- * (the Run row's id carries it). Modules are remembered when [PythonContextProvider] sees them, which
- * happens as the IDE prepares a module's analysis context — so a mark may appear only after that has run
- * once for the module, same as the C# plugin's `CsModules`.
+ * Some callers get only a path (the Run gutter, the package watcher). A module is remembered when
+ * [PythonContextProvider] sees it, as the IDE prepares its analysis, or when the packages screen is opened.
  *
- * [PythonLanguageServer.start] races this: it reads [all] once, synchronously, to decide which modules'
- * packages to lease and (re)install — but on a fresh app launch, the file-open that starts the language
- * server and the analysis pass that calls [PythonContextProvider.contextFor] are two independent engine
- * callbacks with no ordering guarantee between them, so [all] can still be empty when the server asks. A
- * module remembered after that point is invisible to it: nothing else re-reads [all], so without
- * [onNewModule] its already-installed packages (installed in a *previous* session, still on disk — see
- * [PythonPackages]) would stay unleased until some unrelated event
- * (editing the manifest) happened to run [PythonLanguageServer.onPackagesChanged] again.
+ * The language server can start before that, so it cannot rely on [all] alone: [setOnNewModule]'s callback is how
+ * a module seen later still gets its packages.
  */
 internal object PythonModules {
 

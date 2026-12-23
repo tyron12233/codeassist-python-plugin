@@ -55,6 +55,8 @@ class UnittestRunner(unittest.TestCase):
             ("passed", "tests.test_a", "A.test_ok"), ("failed", "tests.test_a", "A.test_bad"),
             ("skipped", "tests.test_a", "A.test_skip"), ("failed", "tests.test_a", "A.test_sub"),
             ("suite_failed", "tests.test_a", "")]))
+        bad = next(e for e in events if e["test"] == "A.test_bad" and e["event"] == "failed")
+        self.assertTrue(bad["message"].startswith("AssertionError: 1 != 2\n"), bad)
         self.assertIn("i=1", next(e for e in events if e["test"] == "A.test_sub" and e["event"] == "failed")["message"])
 
     def test_runs_only_the_target(self):
@@ -103,6 +105,9 @@ class PytestRunner(unittest.TestCase):
             ("failed", "tests.test_a", "TestC.test_bad"), ("skipped", "tests.test_a", "TestC.test_skip"),
             ("failed", "tests.test_a", "test_setup")])
         self.assertEqual([e["event"] for e in events].count("queued"), 5)
+        heads = {e["test"]: e["message"].partition("\n")[0] for e in events if e["event"] == "failed"}
+        self.assertEqual(heads["TestC.test_bad"], "assert 1 == 2")
+        self.assertEqual(heads["test_setup"], "RuntimeError: fixture")
 
     def test_reruns_by_reported_name(self):
         for name in ("test_p[a.b]", "test_p[c::d]"):

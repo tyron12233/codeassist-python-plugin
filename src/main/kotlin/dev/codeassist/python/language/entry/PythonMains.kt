@@ -6,12 +6,9 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.extension
 
 /**
- * Finds runnable `.py` files in a module directory using [PythonEntryScan], mirroring the C# plugin's
- * `CsMains` (same cache shape, same "does the Run picker need one row per file" question) — simplified
- * because Python's entry unit is a file, not a class name string.
+ * The runnable and test files of a module folder.
  *
- * Results are cached per file by modified time + size, so the Run picker and editor gutter don't rescan
- * unchanged files.
+ * Whether a file is runnable ([PythonEntryScan]) is cached by its modification time and size.
  */
 internal object PythonMains {
 
@@ -35,11 +32,7 @@ internal object PythonMains {
      * Every `.py` file under [dir], in subpackages too, sorted by path. Hidden folders and virtual-environment,
      * cache and dependency folders are skipped, so only the project's own sources are listed.
      *
-     * The walk itself is cached per [dir] for [LISTING_TTL_MS]: [candidates] and [testFiles] are called from
-     * the gutter providers, which reruns on every edit to a file that itself has a guard/is a test file — without this,
-     * every keystroke in such a file re-walks the whole module tree from scratch, even though the file list
-     * changes only when files are added or removed, not on every edit. A new or deleted file is picked up
-     * within the TTL; [scanned]'s own per-file cache still reflects content edits immediately either way.
+     * The listing is reused for [LISTING_TTL_MS]: the gutter asks on every edit, while files come and go rarely.
      */
     private fun sourcesOf(dir: Path): List<Path> {
         val now = System.currentTimeMillis()
@@ -84,7 +77,7 @@ internal object PythonMains {
         "build",
     )
 
-    /** Every `.py` file in [dir] with a module-level entry point — see [PythonEntryScan] — in file-name order. */
+    /** Every `.py` file in [dir] with a module-level entry point ([PythonEntryScan]), in file-name order. */
     fun candidates(dir: Path): List<Path> = sourcesOf(dir).filter { scanned(it) }
 
     /** Every test file in [dir], by the names its test runner looks for. */
@@ -100,9 +93,8 @@ internal object PythonMains {
     /**
      * The file the module's own Run row executes, or null when there is none.
      *
-     * Priority: [override] (Module Settings > Run, a path relative to [dir]), then `main.py` if present —
-     * even without an entry point, since the original fixed-`main.py` behavior relied on nothing else — then
-     * the first file with one (see [PythonEntryScan]).
+     * In order: [override] (Module Settings > Run, a path relative to [dir]), `main.py` even without an entry
+     * point, then the first file that has one.
      */
     fun entry(dir: Path, override: String?): Path? {
         override?.let {

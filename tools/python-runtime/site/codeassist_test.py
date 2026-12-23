@@ -36,6 +36,11 @@ class Reporter:
         self._out.flush()
 
 
+def _headline(summary, details):
+    """[details] under the line that says what went wrong, which is all a collapsed test shows."""
+    return f"{summary.strip()}\n\n{details}" if summary.strip() else details
+
+
 class _Result(unittest.TestResult):
     def __init__(self, reporter, suite):
         super().__init__()
@@ -61,8 +66,11 @@ class _Result(unittest.TestResult):
         millis = int((time.monotonic() - self.started) * 1000)
         self.reporter.emit(self.outcome, self.suite, self._name(test), millis, "\n".join(self.messages))
 
+    def _describe(self, err, test):
+        return _headline(traceback.format_exception_only(err[0], err[1])[-1], self._exc_info_to_string(err, test))
+
     def _fail(self, test, err):
-        text = self._exc_info_to_string(err, test)
+        text = self._describe(err, test)
         if not isinstance(test, unittest.TestCase):
             # setUpClass or setUpModule: no test of its own to attach the failure to.
             self.reporter.emit("suite_failed", self.suite, message=text)
@@ -82,7 +90,7 @@ class _Result(unittest.TestResult):
         super().addSubTest(test, subtest, err)
         if err is not None:
             self.outcome = "failed"
-            self.messages.append(f"{subtest._subDescription()}\n{self._exc_info_to_string(err, test)}")
+            self.messages.append(f"{subtest._subDescription()}\n{self._describe(err, test)}")
 
     def addSkip(self, test, reason):
         super().addSkip(test, reason)
@@ -141,7 +149,8 @@ class _PytestPlugin:
         outcome[1] += report.duration
         if report.failed:
             outcome[0] = "failed"
-            outcome[2].append(report.longreprtext)
+            crash = getattr(report.longrepr, "reprcrash", None)
+            outcome[2].append(_headline(crash.message.partition("\n")[0] if crash else "", report.longreprtext))
         elif report.skipped and outcome[0] == "passed":
             outcome[0] = "skipped"
             reason = report.longrepr[2] if isinstance(report.longrepr, tuple) else getattr(report, "wasxfail", "")

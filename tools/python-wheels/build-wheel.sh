@@ -55,6 +55,12 @@ cpp_link_args = $link
 INI
     export CIBW_CONFIG_SETTINGS="setup-args=--cross-file=$work/android.ini $settings" ;;
   setuptools)
+    if [[ "$name" == pillow ]]; then
+      for terms in "$deps"/licenses/*; do
+        printf '\n\n===== %s =====\n\n' "$(basename "$terms")"
+        cat "$terms"
+      done >> "$src/LICENSE"
+    fi
     export CIBW_ENVIRONMENT="JPEG_ROOT=$deps ZLIB_ROOT=$deps FREETYPE_ROOT=$deps WEBP_ROOT=$deps"
     export CIBW_CONFIG_SETTINGS="$settings" ;;
 esac

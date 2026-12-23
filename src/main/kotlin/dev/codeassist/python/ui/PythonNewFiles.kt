@@ -6,17 +6,14 @@ import dev.ide.plugin.ui.NewFileKind
 import dev.ide.plugin.ui.NewFileTemplate
 import dev.ide.plugin.ui.UiRegistration
 
-/**
- * Content and naming for the file-tree's New ▸ Python entries ([PythonNewFileTemplates]), mirroring the C#
- * plugin's `CsNewFiles`: one name validator, one content function per kind.
- */
+/** Names and contents of the file tree's New > Python entries ([PythonNewFileTemplates]). */
 internal object PythonNewFiles {
 
     private val IDENTIFIER = Regex("[A-Za-z_][A-Za-z0-9_]*")
 
     /**
-     * [input] with a trailing `.py` dropped, validated as a Python identifier — what a module, class, and
-     * test file name all need to be (importable, or instantiable for the class).
+     * [input] without a trailing `.py`, checked to be an identifier: a module has to be importable and a class
+     * needs a name.
      */
     fun getName(input: String): String {
         val name = input.trim().removeSuffix(".py")

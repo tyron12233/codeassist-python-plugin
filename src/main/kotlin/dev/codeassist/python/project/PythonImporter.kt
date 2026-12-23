@@ -21,23 +21,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Opens a Python project by reading `pyproject.toml`, the way `AmperProjectImporter` reads Amper's YAML:
- * the file stays the source of truth and every sync re-derives the `[python]` facet from it
- * ([ModelOwnership.EXTERNAL]). `module.toml` is still what the rest of the project model (source sets, the
- * module itself) is read from — this importer only re-derives the one facet a `pyproject.toml` can speak to.
+ * Opens a folder with a `pyproject.toml` as a Python project: one module, rooted where the file is.
  *
- * The project directory is also its one module's source root (see [PythonModuleType]'s doc comment), so
- * there is exactly one [ExternalModule] per project, at the project root.
+ * The file is read by the bundled interpreter ([PythonManifestTool]). When that is not possible the sync still
+ * succeeds, with a warning and an empty facet, so the project opens either way. The sync also warns when
+ * `requires-python` does not admit the bundled version ([PythonVersionSpec]).
  *
- * Reading `pyproject.toml` always goes through the bundled interpreter ([PythonManifestTool]; Kotlin never
- * parses TOML), so [resolve] needs the interpreter unpacked. When it is not ready, the sync still succeeds
- * with an empty facet (name/version/dependencies/requiresPython all unset) and a warning: a project the IDE
- * cannot yet read the manifest of is still a project the user can open and the interpreter can finish
- * preparing.
- *
- * Also surfaces a sync warning when `[project].requires-python` doesn't admit the bundled interpreter's own
- * version ([PythonVersionSpec]) — the one piece of `pyproject.toml` that has a real pass/fail answer rather
- * than just metadata to display.
+ * The IDE owns the model ([ModelOwnership.IDE]): the packages come from the manifest itself, not from the model,
+ * so a project does not have to be synced again after every edit.
  */
 internal class PythonImporter(
     private val sdk: PythonSdk,
@@ -47,7 +38,7 @@ internal class PythonImporter(
 
     override val displayName: String = "pyproject.toml"
 
-    override val ownership: ModelOwnership = ModelOwnership.EXTERNAL
+    override val ownership: ModelOwnership = ModelOwnership.IDE
 
     override fun detect(root: Path): Detection? {
         val pyproject = root.resolve(PYPROJECT_FILE)
@@ -63,13 +54,6 @@ internal class PythonImporter(
     }
 
     override fun syncFiles(): List<String> = listOf(PYPROJECT_FILE)
-
-    // The user edits pyproject.toml by hand, not through a tool that rewrites it on its own schedule — but
-    // unlike a Gradle script there is nothing else that would make them tap Sync before the next run: no
-    // IDE action re-triggers a build config read. Without this, "add a dependency, hit Run" sees a stale
-    // [python] facet until a manual Re-sync. Safe to run before every build: resolve() only reads
-    // pyproject.toml and is a no-op when it hasn't changed (isStale() gates it).
-    override val syncBeforeBuild: Boolean = true
 
     override suspend fun resolve(request: SyncRequest): SyncOutcome {
         request.progress.report(-1.0, "Reading pyproject.toml")
@@ -142,7 +126,7 @@ internal class PythonImporter(
             notes += SyncMessage(
                 SyncSeverity.WARNING,
                 "pyproject.toml declares requires-python = \"$requiresPython\", but the bundled interpreter " +
-                    "is ${status.version} — it does not satisfy that constraint.",
+                    "is ${status.version}.",
             )
         }
 

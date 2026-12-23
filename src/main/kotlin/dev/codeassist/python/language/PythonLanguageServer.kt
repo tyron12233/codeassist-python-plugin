@@ -105,17 +105,9 @@ internal class PythonLanguageServer(
     }
 
     /**
-     * Called by [PythonPackageInstaller] after every install attempt
-     * (see its own doc comment). A successful install, a failed one, and a no-op reseal all call this the same way.
-     *
-     * Restarting is gated on [refreshLeases] actually finding a moved generation. A failed install (bad
-     * `pyproject.toml` mid-edit, pip offline) or a reseal (same deps, only the digest moved) changes nothing
-     * a restart would fix.
-     *
-     * Restarting on every attempt—which [PythonPackageWatcher]'s debounced auto-install can trigger several
-     * times a minute while editing a manifest—would tear down and reinitialize a perfectly good running server
-     * for no reason, discarding whatever Jedi had already indexed and making every in-flight request against it
-     * fail, right as the user is mid-edit.
+     * Called after every install attempt. Restarts the servers only when [refreshLeases] found a new generation:
+     * a failed install or an unchanged dependency list gives Jedi nothing new, and a restart drops its index and
+     * the requests in flight.
      */
     fun onPackagesChanged() {
         val changed = refreshLeases()
