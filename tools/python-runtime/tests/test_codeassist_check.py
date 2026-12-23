@@ -36,9 +36,9 @@ class CheckTests(unittest.TestCase):
         self.assertIn("UnusedImport", kinds)
 
 
-class ParseableTests(unittest.TestCase):
-    def test_rejected_line_is_blanked_and_rest_parses(self):
-        self.assertIsNotNone(cc.parseable(["x = 1", "def broken(:", "y = 2"]))
+class NewSyntaxTests(unittest.TestCase):
+    def test_syntax_of_this_python_is_accepted(self):
+        self.assertEqual(cc.check("type X = int\ntry:\n    pass\nexcept OSError, ValueError:\n    pass\n"), [])
 
 
 class ServeTests(unittest.TestCase):

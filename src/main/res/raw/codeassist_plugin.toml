@@ -4,12 +4,12 @@
 [plugin]
 id = "dev.codeassist.python"
 name = "Python"
-version = "1.0.0"
+version = "1.1.0"
 # Must equal the IDE's PLUGIN_API_VERSION, or the plugin is rejected with that reason.
 apiVersion = 4
 # The first release whose language server API can restart a server after an install.
 minHostVersion = "3.51.0"
-description = "Python on your device, with CPython 3.14 included: run scripts, get completion and parameter help, see errors as you type, format with Black, run unittest and pytest tests, and install packages from PyPI. By themoon and the CodeAssist project."
+description = "Python on your device, with CPython 3.14 included: run scripts, get completion and parameter help, see errors as you type, format with Black, check types with mypy, try things in a Python console, run unittest and pytest tests, and install packages from PyPI. By themoon and the CodeAssist project."
 entryPoints = ["dev.codeassist.python.PythonPlugin"]
 uiEntryPoints = ["dev.codeassist.python.PythonUIPlugin"]
 capabilities = [

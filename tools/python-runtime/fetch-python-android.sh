@@ -83,7 +83,8 @@ uv venv -q --clear --seed -p "$SERIES" build/venv
 build/venv/bin/python -m pip install -q --disable-pip-version-check --no-deps --require-hashes \
   --only-binary=:all: --platform any --python-version "$SERIES" --implementation py --abi none \
   --no-compile --target "$SITE" -r requirements.txt
-rm -rf "$SITE/bin"
+# mypy brings its compiler and its tests, which checking types does not use.
+rm -rf "$SITE/bin" "$SITE/mypyc" "$SITE/mypy/test"
 if find "$SITE" -name '*.so' | grep -q .; then echo "a bundled tool is not pure Python" >&2; exit 1; fi
 
 cp site/*.py "$SITE/"

@@ -21,7 +21,7 @@ internal class PythonLanguageServer(
 ) : LanguageServerDefinition {
 
     override val id = "python"
-    override val displayName = "Jedi Language Server"
+    override val displayName = "Python"
     override val languages = setOf(LanguageId("python"))
 
     /**
@@ -57,10 +57,10 @@ internal class PythonLanguageServer(
         logPackageState("server start")
 
         return LanguageServerConnection.process(
-            // Jedi reports syntax errors. PythonPyflakesProvider reports syntax errors and pyflakes findings.
+            // Jedi's server with the plugin's own highlighting, folding and formatting added.
             // -P keeps the project folder, which is the working directory, off sys.path: a project's own string.py
             // or types.py would otherwise be run in place of the standard library's, and stop the server.
-            sdk.python("-P", "-c", "import sys; from jedi_language_server.cli import cli; sys.exit(cli())").command(),
+            sdk.python("-P", "-m", "codeassist_lsp").command(),
             context.root,
             sdk.environment(),
         )

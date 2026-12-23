@@ -19,7 +19,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 
 /**
- * Provides Run and Install tasks for Python modules. Tests are [PythonTestProvider]'s.
+ * Provides Run, Install, Python console and Check types tasks for Python modules. Tests are [PythonTestProvider]'s.
  *
  * Run tasks include the configured module entry point and individual
  * runnable files. The default entry point is selected by [PythonMains].
@@ -40,6 +40,8 @@ internal class PythonRunTaskProvider(
 
         addInstallTask(module, dir, specs)
         addRunTasks(module, dir, specs)
+        specs += RunTaskSpec(CONSOLE_PREFIX + module.name, "Python console for ${module.name}", "run")
+        specs += RunTaskSpec(TYPES_PREFIX + module.name, "Check types in ${module.name}", "build")
 
         return specs
     }
@@ -55,6 +57,8 @@ internal class PythonRunTaskProvider(
         if (spec.id == INSTALL_PREFIX + module.name) {
             return installAction(module)
         }
+        if (spec.id == CONSOLE_PREFIX + module.name) return consoleAction(module)
+        if (spec.id == TYPES_PREFIX + module.name) return typesAction(module)
 
         val parsed = PythonRunIds.parse(spec.id)
             ?.takeIf { it.module == module.name }
@@ -180,11 +184,35 @@ internal class PythonRunTaskProvider(
         }
     }
 
+    /** An interactive interpreter in the module's folder, with its files and packages importable. */
+    private fun consoleAction(module: Module): RunAction {
+        val dir = moduleDir(module)
+        val console = RunConsole("Python console")
+        val task = PythonRunTask(
+            TaskName(":${module.name}:pythonConsole"),
+            PythonRunSettings.workingDir(module, dir)?.let { dir.resolve(it).normalize() } ?: dir,
+            // -i because its input is a pipe, which would otherwise be read to the end as one script.
+            listOf("-i", "-q"),
+            "Python console",
+            sdk,
+            console,
+            moduleDir = dir,
+        )
+        return RunAction("> Python console", PythonTaskGraph(listOf(task))).also { it.console = console }
+    }
+
+    private fun typesAction(module: Module): RunAction {
+        val task = PythonCheckTypesTask(TaskName(":${module.name}:checkPythonTypes"), moduleDir(module), sdk)
+        return RunAction("> Check types in ${module.name}", PythonTaskGraph(listOf(task)))
+    }
+
     /** Returns the module's filesystem directory. */
     private fun moduleDir(module: Module): Path =
         Paths.get(module.dir.path)
 
     private companion object {
         const val INSTALL_PREFIX = "pythonInstall:"
+        const val CONSOLE_PREFIX = "pythonConsole:"
+        const val TYPES_PREFIX = "pythonTypes:"
     }
 }

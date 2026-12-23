@@ -5,3 +5,5 @@ jedi-language-server
 pyflakes
 black
 tzdata
+# The last mypy that is pure Python; later ones need the compiled librt.
+mypy==1.18.2

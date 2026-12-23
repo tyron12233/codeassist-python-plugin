@@ -106,7 +106,7 @@ class ParseCacheTests(unittest.TestCase):
     def test_same_source_is_parsed_once_for_imports_and_check(self):
         cc._last_parse.update(source=None, tree=None)
         source = "import os\n"
-        with mock.patch.object(cc, "parseable", wraps=cc.parseable) as parse:
+        with mock.patch.object(cc.codeassist_syntax, "repair", wraps=cc.codeassist_syntax.repair) as parse:
             cc.import_refs(source)
             cc.import_refs(source)
             cc.parsed_tree(source)
@@ -114,7 +114,7 @@ class ParseCacheTests(unittest.TestCase):
 
     def test_a_different_source_is_parsed_again(self):
         cc._last_parse.update(source=None, tree=None)
-        with mock.patch.object(cc, "parseable", wraps=cc.parseable) as parse:
+        with mock.patch.object(cc.codeassist_syntax, "repair", wraps=cc.codeassist_syntax.repair) as parse:
             cc.import_refs("import a\n")
             cc.import_refs("import b\n")
         self.assertEqual(parse.call_count, 2)

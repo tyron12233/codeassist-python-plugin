@@ -10,8 +10,13 @@ CodeAssist project.
 ## What it does
 
 - Runs scripts with CPython 3.14, included in the app. Input, output and the exit code are in the Run console.
-- Completion, parameter help and navigation from Jedi; errors and warnings from pyflakes as you type; formatting with
-  Black.
+- Completion, parameter help and navigation from Jedi; errors and warnings from pyflakes as you type.
+- Highlighting that tells classes, functions, parameters, constants and modules apart, and folding of blocks, docstrings,
+  imports and long literals. Both keep working while a line is half typed.
+- **Reformat code** formats with Black, using the `[tool.black]` settings of the project's `pyproject.toml`.
+- **Check types** in the Run menu checks the project with mypy and lists what it finds under Problems. A project's own
+  mypy settings are used when it has any.
+- **Python console** in the Run menu is an interactive interpreter with the project's files and packages.
 - Runs unittest and pytest tests from the gutter, with results in the Tests tab. pytest is used when the project has it
   installed.
 - Installs packages from PyPI into the project, declared in `pyproject.toml` (or `requirements.txt`). **Python packages**

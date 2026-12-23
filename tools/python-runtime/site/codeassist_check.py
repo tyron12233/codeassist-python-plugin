@@ -7,42 +7,19 @@ Serve also answers "imports" requests, which list the import statements of a sou
 One finding per output line: line <TAB> column <TAB> kind <TAB> message.
 Line is 1-based and column is 0-based, counted in characters.
 
-Every syntax error parso finds is reported. pyflakes then runs on the file with each line the parser
-rejects blanked out, so findings in the rest of the file still show while a syntax error is open.
+Every syntax error is reported. pyflakes then runs on the file with each line the parser rejects replaced, so
+findings in the rest of the file still show while a syntax error is open.
 Problems inside this script go to stderr. In serve mode, a check that cannot run reports status 1.
 """
 import ast
 import re
 import sys
 
+import codeassist_syntax
+
 
 def clean(text):
     return text.replace("\t", " ").replace("\n", " ")
-
-
-def syntax_error_lines(source):
-    import parso
-
-    # ⚠️ UNVERIFIED: that parso 0.8.7 accepts version "3.13" here and that Grammar.iter_errors lists every issue.
-    grammar = parso.load_grammar(version="3.13")
-    lines = []
-    for issue in grammar.iter_errors(grammar.parse(source)):
-        line, column = issue.start_pos
-        lines.append(f"{line}\t{column}\tSyntaxError\t{clean(issue.message)}")
-    return lines
-
-
-def parseable(lines):
-    # Blank out each line the parser rejects until the rest parses. Blank lines keep the line numbers.
-    for _ in range(len(lines) + 1):
-        try:
-            return ast.parse("\n".join(lines))
-        except (SyntaxError, ValueError) as err:
-            index = (getattr(err, "lineno", None) or 0) - 1
-            if not 0 <= index < len(lines) or not lines[index].strip():
-                return None
-            lines[index] = ""
-    return None
 
 
 def char_column(lines, lineno, byte_column):
@@ -53,15 +30,19 @@ def char_column(lines, lineno, byte_column):
     return len(encoded[:byte_column].decode("utf-8", errors="ignore"))
 
 
-# The last source parsed and its tree, so the check and imports requests for one text parse it once.
-_last_parse = {"source": None, "tree": None}
+# The last source parsed, its tree and its errors, so the check and imports requests for one text parse it once.
+_last_parse = {"source": None, "parsed": (None, [])}
+
+
+def parsed(source):
+    if _last_parse["source"] != source:
+        _last_parse["parsed"] = codeassist_syntax.repair(source)
+        _last_parse["source"] = source
+    return _last_parse["parsed"]
 
 
 def parsed_tree(source):
-    if _last_parse["source"] != source:
-        _last_parse["tree"] = parseable(source.split("\n"))
-        _last_parse["source"] = source
-    return _last_parse["tree"]
+    return parsed(source)[0]
 
 
 FROM_PREFIX = re.compile(r"from\s*\.*\s*")
@@ -109,13 +90,8 @@ def check(source):
     """The findings for one source, as a list of lines."""
     # Split on "\n" only, the same as the host, so line numbers agree.
     lines = source.split("\n")
-    findings = []
-    try:
-        findings.extend(syntax_error_lines(source))
-    except Exception as err:
-        print(f"syntax check failed: {err!r}", file=sys.stderr)
-
-    tree = parsed_tree(source)
+    tree, errors = parsed(source)
+    findings = [f"{line}\t{column}\tSyntaxError\t{clean(message)}" for line, column, message in errors]
     if tree is None:
         return findings
     try:

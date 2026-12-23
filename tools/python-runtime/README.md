@@ -4,7 +4,7 @@
 
 - **CPython**: python.org's own Android build, for arm64-v8a and x86_64. python.org publishes no 32-bit build.
 - **`launcher/`**: a small executable that starts it. python.org's build is a library without one.
-- **`requirements.txt`**: the tools the plugin runs (pip, the Jedi language server, pyflakes, Black, tzdata), pinned with
+- **`requirements.txt`**: the tools the plugin runs (pip, the Jedi language server, pyflakes, Black, mypy, tzdata), pinned with
   hashes. All are pure Python, so one copy serves every ABI.
 - **`site/`**: this plugin's own modules, which read and edit `pyproject.toml`, check open files, index importable names
   and run tests.

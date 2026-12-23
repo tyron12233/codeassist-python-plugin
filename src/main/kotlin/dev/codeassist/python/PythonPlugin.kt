@@ -3,7 +3,6 @@ package dev.codeassist.python
 import dev.codeassist.python.build.PythonRunTaskProvider
 import dev.codeassist.python.build.PythonTestProvider
 import dev.codeassist.python.editor.PythonRunGutter
-import dev.codeassist.python.editor.formatting.PythonFormatAction
 import dev.codeassist.python.language.PythonLanguageServer
 import dev.codeassist.python.language.diagnostics.PythonCheckWorker
 import dev.codeassist.python.language.diagnostics.PythonMissingRequirementProvider
@@ -39,7 +38,6 @@ import dev.ide.model.ModuleTypeExtensionPoint
 import dev.ide.model.sync.PROJECT_IMPORTER_EP
 import dev.ide.model.template.ProjectTemplateExtensionPoint
 import dev.ide.platform.ServiceScopeLevel
-import dev.ide.platform.log.Logger
 import dev.ide.platform.notify.USER_MESSAGES
 import dev.ide.platform.notify.UserMessages
 import dev.ide.plugin.Plugin
@@ -66,7 +64,6 @@ class PythonPlugin : Plugin {
         registerProjectSupport(reg, sdk)
         registerPackageFeatures(reg, sdk, messages)
         registerDiagnostics(reg, sdk, messages)
-        registerActions(reg, sdk, log, messages)
         registerEditorFeatures(reg, sdk)
     }
 
@@ -170,20 +167,11 @@ class PythonPlugin : Plugin {
         )
     }
 
-    private fun registerActions(
-        reg: PluginRegistration,
-        sdk: PythonSdk,
-        log: Logger,
-        messages: UserMessages?,
-    ) {
-        reg.register(UI_ACTION_EP, PythonFormatAction(sdk, log, messages))
-        reg.register(UI_ACTION_EP, PythonPackagesAction())
-    }
-
     private fun registerEditorFeatures(reg: PluginRegistration, sdk: PythonSdk) {
         // contextFor() supplies the live Workspace used by PythonContextProvider.
         // The Run gutter uses the module registry and configured run entry point.
         reg.register(COMPILATION_CONTEXT_PROVIDER_EP, PythonContextProvider())
+        reg.register(UI_ACTION_EP, PythonPackagesAction())
         reg.register(EDITOR_DECORATION_EP, PythonRunGutter())
         reg.register(TEST_PROVIDER_EP, PythonTestProvider(sdk))
     }
