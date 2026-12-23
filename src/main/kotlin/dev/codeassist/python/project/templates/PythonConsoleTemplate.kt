@@ -25,19 +25,12 @@ class PythonConsoleTemplate : ProjectTemplate {
     override fun parameters(): List<TemplateParameter> = emptyList()
 
     override fun generate(scaffold: ProjectScaffold, args: TemplateArgs) {
-        validateName(args.name)
-
-        createModule(scaffold, args)
-        writeProjectFiles(scaffold, args.name)
+        val packageName = distributionName(args.name)
+        createModule(scaffold, args, packageName)
+        writeProjectFiles(scaffold, args.name, packageName)
     }
 
-    private fun validateName(name: String) {
-        require(NAME_PATTERN.matches(name)) {
-            "A project name may use only letters, digits, '_', '-' and '.', and must start with a letter or digit: $name"
-        }
-    }
-
-    private fun createModule(scaffold: ProjectScaffold, args: TemplateArgs) {
+    private fun createModule(scaffold: ProjectScaffold, args: TemplateArgs, moduleName: String) {
         scaffold.workspace.beginModification().apply {
             addProject(args.name, BuildSystemId.NATIVE, scaffold.rootDir)
             commit()
@@ -46,7 +39,7 @@ class PythonConsoleTemplate : ProjectTemplate {
         scaffold.workspace.projects.first { it.name == args.name }
             .beginModification()
             .apply {
-                addModule(args.name, scaffold.moduleType(PythonModuleType.ID)).apply {
+                addModule(moduleName, scaffold.moduleType(PythonModuleType.ID)).apply {
                     dirRelPath = ""
                     languageLevel = scaffold.languageLevel
 
@@ -63,9 +56,9 @@ class PythonConsoleTemplate : ProjectTemplate {
             }
     }
 
-    private fun writeProjectFiles(scaffold: ProjectScaffold, projectName: String) {
+    private fun writeProjectFiles(scaffold: ProjectScaffold, projectName: String, packageName: String) {
         scaffold.writeText("main.py", program())
-        scaffold.writeText("pyproject.toml", pyproject(projectName))
+        scaffold.writeText("pyproject.toml", pyproject(packageName))
         scaffold.writeText(".gitignore", GITIGNORE)
         scaffold.writeText("README.md", readme(projectName))
     }
@@ -73,12 +66,12 @@ class PythonConsoleTemplate : ProjectTemplate {
     /**
      * Creates the primary package manifest.
      *
-     * The validated project name needs no TOML escaping. The empty dependency list is populated
+     * A distribution name needs no TOML escaping. The empty dependency list is populated
      * later by the package system when a fix or import requires an additional package.
      */
-    private fun pyproject(projectName: String) = """
+    private fun pyproject(packageName: String) = """
         [project]
-        name = "$projectName"
+        name = "$packageName"
         version = "0.1.0"
         dependencies = []
     """.trimIndent() + "\n"
@@ -108,10 +101,19 @@ class PythonConsoleTemplate : ProjectTemplate {
         - Python errors and the process exit code are shown in the Run console.
     """.trimIndent() + "\n"
 
-    private companion object {
-        const val GITIGNORE =
+    internal companion object {
+        private const val GITIGNORE =
             "__pycache__/\n*.py[cod]\n.venv/\n.pytest_cache/\n"
 
-        val NAME_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+        private const val FALLBACK_NAME = "app"
+
+        private val NOT_IN_NAME = Regex("[^A-Za-z0-9_.-]+")
+
+        /**
+         * The name pyproject.toml and the module take from a project named [projectName]: ASCII letters, digits,
+         * '_', '-' and '.', with a letter or digit at both ends ("My App" is "My-App").
+         */
+        fun distributionName(projectName: String): String =
+            projectName.replace(NOT_IN_NAME, "-").trim('-', '_', '.').ifEmpty { FALLBACK_NAME }
     }
 }

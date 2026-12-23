@@ -68,6 +68,7 @@ esac
 log="$here/build/log/$abi-$name.log"
 start=$SECONDS
 if uvx -q --python 3.14 "cibuildwheel==4.4.0" --platform android --output-dir build/out "$src" > "$log" 2>&1; then
+  python3 drop-bti-tag.py "build/out/$name-$version-"*"_$CIBW_ARCHS.whl"
   echo "built $name $version for $abi in $((SECONDS - start))s"
 else
   echo "FAILED $name $version for $abi after $((SECONDS - start))s, see $log" >&2
