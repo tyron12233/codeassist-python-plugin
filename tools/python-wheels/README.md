@@ -23,6 +23,7 @@ done
 Upload first, so the index never lists a file that is not there:
 
 ```
+gh release create wheels-cp314 --prerelease --title "Android wheels for Python 3.14"   # once
 gh release upload wheels-cp314 build/out/*.whl
 ./make-index.py
 ```
