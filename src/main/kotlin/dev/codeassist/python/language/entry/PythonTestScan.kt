@@ -18,17 +18,22 @@ import java.nio.file.Path
  */
 internal object PythonTestScan {
 
-    /** A test target: a class ([method] null) or one of its methods. [offset] is where its `class` or `def` starts. */
+    /**
+     * A test target: a class ([method] null), one of its methods, or a pytest function ([cls] empty). [offset] is
+     * where its `class` or `def` starts.
+     */
     class Target(val cls: String, val method: String?, val offset: Int) {
-        /** The name `unittest` takes after the module: `Class` or `Class.method`. */
-        val name: String get() = method?.let { "$cls.$it" } ?: cls
+        /** `Class`, `Class.method` or `function`. */
+        val name: String get() = listOfNotNull(cls.ifEmpty { null }, method).joinToString(".")
+        val isClass: Boolean get() = method == null
     }
 
     /** One imported name: the module it comes from and its name in that module. */
     private class Imported(val module: String, val original: String)
 
-    private val CLASS = Regex("""(?m)^class\s+(\w+)\s*\(([^)]*)\)\s*:""")
+    private val CLASS = Regex("""(?m)^class\s+(\w+)\s*(?:\(([^)]*)\))?\s*:""")
     private val METHOD = Regex("""(?m)^ {4}(?:async\s+)?def\s+(test\w*)\s*\(""")
+    private val FUNCTION = Regex("""(?m)^(?:async\s+)?def\s+(test\w*)\s*\(""")
     private val FROM_IMPORT = Regex("""(?m)^from\s+([\w.]+)\s+import\s+(.+)$""")
 
     /** Maximum number of files to follow when resolving imported base classes. */
@@ -36,14 +41,15 @@ internal object PythonTestScan {
 
     /**
      * Returns every test class and test method in [text], in file order. [moduleDir] allows a base class imported
-     * from another project module to count too; without it, only same-file bases are followed.
+     * from another project module to count too; without it, only same-file bases are followed. [pytest] adds what
+     * only pytest runs: top-level `test*` functions and plain `Test*` classes.
      */
-    fun targets(text: String, moduleDir: Path? = null): List<Target> {
+    fun targets(text: String, moduleDir: Path? = null, pytest: Boolean = false): List<Target> {
         val classes = CLASS.findAll(text).toList()
         val imports = importsOf(text)
         val testNames = testClassNames(classes) { base ->
             moduleDir != null && importedTest(base, imports, moduleDir, MAX_IMPORT_DEPTH)
-        }
+        } + if (pytest) classes.map { it.groupValues[1] }.filter { it.startsWith("Test") } else emptyList()
 
         val out = mutableListOf<Target>()
         for (cls in classes) {
@@ -58,6 +64,10 @@ internal object PythonTestScan {
             if (owner.groupValues[1] !in testNames) continue
 
             out += Target(owner.groupValues[1], method.groupValues[1], method.range.first)
+        }
+
+        if (pytest) {
+            for (function in FUNCTION.findAll(text)) out += Target("", function.groupValues[1], function.range.first)
         }
 
         return out.sortedBy { it.offset }

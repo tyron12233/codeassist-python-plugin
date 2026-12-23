@@ -1,0 +1,7 @@
+# What the plugin runs, installed into the bundled interpreter's own site-packages. Pure Python only: one copy
+# serves every ABI. `uv pip compile` pins these into requirements.txt (see README.md).
+pip
+jedi-language-server
+pyflakes
+black
+tzdata

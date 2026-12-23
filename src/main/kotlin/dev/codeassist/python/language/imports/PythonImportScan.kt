@@ -23,12 +23,12 @@ internal class PythonImportScan(private val worker: PythonCheckWorker) {
     private var cache: Cached? = null
 
     /** Returns the imports in [text], or null if the worker cannot provide a result. */
-    suspend fun refs(launcher: String, text: String): List<ImportRef>? = lock.withLock {
+    suspend fun refs(text: String): List<ImportRef>? = lock.withLock {
         cache?.let {
             if (it.text == text) return it.refs
         }
 
-        val refs = worker.imports(launcher, text, TIMEOUT_MS)?.let(::parseImportLines) ?: return null
+        val refs = worker.imports(text, TIMEOUT_MS)?.let(::parseImportLines) ?: return null
         cache = Cached(text, refs)
         refs
     }

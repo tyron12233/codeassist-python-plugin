@@ -83,7 +83,7 @@ class ServeTests(unittest.TestCase):
 
     def test_check_failure_reports_status_1(self):
         data = b"3 6\nimport"
-        with mock.patch.object(cc, "check", side_effect=RuntimeError("boom")):
+        with mock.patch.dict(cc.OPERATIONS, check=mock.Mock(side_effect=RuntimeError("boom"))):
             responses = self.parse_responses(self.run_serve(data))
         self.assertEqual(responses, [("3", 1, "RuntimeError('boom')")])
 

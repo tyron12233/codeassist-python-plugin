@@ -346,7 +346,7 @@ class PythonImportVerifierTest {
         val elapsedMs = (System.nanoTime() - started) / 1_000_000L
         assertTrue(verdict is Verdict.Refused, "got $verdict")
         assertTrue(elapsedMs < 10_000L, "stopped after ${elapsedMs}ms")
-        val pid = Files.readString(pidFile).trim()
+        val pid = String(Files.readAllBytes(pidFile)).trim()
         assertFalse(isAlive(pid), "the pip process $pid is still running after the timeout")
         assertEquals(0, leftovers(root))
     }
@@ -384,7 +384,7 @@ class PythonImportVerifierTest {
         worker.join(10_000L)
         assertFalse(worker.isAlive, "the verifier must return after interruption")
         assertTrue(outcome is InterruptedException, "got $outcome")
-        val pid = Files.readString(pidFile).trim()
+        val pid = String(Files.readAllBytes(pidFile)).trim()
         assertFalse(isAlive(pid), "the pip process $pid is still running after cancellation")
         assertEquals(0, leftovers(root), "the verify folder must be removed on cancellation")
     }

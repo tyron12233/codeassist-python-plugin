@@ -77,12 +77,12 @@ internal class PythonMissingRequirementProvider(
     override val languages = setOf(LanguageId("python"))
 
     private val analyzer = AnalyzerId("python.missing-requirement")
-    private val latestRequest = AtomicLong(0)
+    private val requests = LatestRequests()
 
     override suspend fun diagnose(target: AnalysisTarget): List<Diagnostic> {
         // Load this for every file, not only files with imports: the quick fix on an undefined name reads it too.
         // Without the stdlib list, a stdlib import would be flagged, so report nothing at all.
-        val launcher = sdk.launcher ?: return emptyList()
+        if (sdk.launcher == null) return emptyList()
         val stdlibNames = stdlib.names() ?: return emptyList()
         val text = target.parsed.text().toString()
         target.checkCanceled()
@@ -91,7 +91,7 @@ internal class PythonMissingRequirementProvider(
 
         // Any request, cached or not, supersedes one still waiting in its debounce,
         // so a stale request cannot publish results for old text.
-        val request = latestRequest.incrementAndGet()
+        val request = requests.next(target.file.path)
 
         // Reads pyproject.toml through the interpreter when it changed. declaredFor() only reads the cache.
         withContext(Dispatchers.IO) {
@@ -101,12 +101,12 @@ internal class PythonMissingRequirementProvider(
 
         // Debounce: wait, then drop this request if a newer one arrived during the wait.
         delay(DEBOUNCE_MS)
-        if (request != latestRequest.get()) return emptyList()
+        if (!requests.isLatest(target.file.path, request)) return emptyList()
         target.checkCanceled()
 
-        val refs = imports.refs(launcher.toString(), text) ?: return emptyList()
+        val refs = imports.refs(text) ?: return emptyList()
         target.checkCanceled()
-        if (request != latestRequest.get()) return emptyList()
+        if (!requests.isLatest(target.file.path, request)) return emptyList()
 
         val installed = withContext(Dispatchers.IO) {
             readInstalledDistributions(PythonPackages.stagedDir(sdk.home, moduleDir))
@@ -210,8 +210,6 @@ internal fun requirementFor(
         return null
     }
 
-    if (isLocalModule(PythonPackages.packagesDir(moduleDir), module)) return null
-
     // pip (and setuptools) live in the bundled interpreter's own site-packages via ensurepip:
     // always importable, on every project, independent of any manifest.
     // They are not in sys.stdlib_module_names (pip is not part of the standard library), and they
@@ -279,12 +277,9 @@ internal class PythonStdlibModules(private val sdk: PythonSdk) {
     private suspend fun ask(): Set<String>? = withContext(Dispatchers.IO) {
         if (sdk.prepare() !is PythonSdk.Status.Ready) return@withContext null
 
-        val launcher = sdk.launcher ?: return@withContext null
-
         runCatching {
-            val process = ProcessBuilder(launcher.toString(), "-c", PROGRAM)
+            val process = sdk.python("-c", PROGRAM)
                 .redirectErrorStream(true)
-                .apply { environment().putAll(sdk.environment()) }
                 .start()
 
             val output = process.inputStream.bufferedReader().use { it.readText() }
@@ -318,20 +313,9 @@ internal suspend fun lookupDistribution(
 ): IndexLookup = withContext(Dispatchers.IO) {
     if (sdk.prepare() !is PythonSdk.Status.Ready) return@withContext IndexLookup.Missing
 
-    val launcher = sdk.launcher ?: return@withContext IndexLookup.Missing
-
     runCatching {
-        val process = ProcessBuilder(
-            launcher.toString(),
-            "-m",
-            "pip",
-            "index",
-            "versions",
-            dist,
-            "--disable-pip-version-check",
-        )
+        val process = sdk.python("-m", "pip", "index", "versions", dist)
             .redirectErrorStream(true)
-            .apply { environment().putAll(sdk.environment()) }
             .start()
 
         if (!process.waitFor(LOOKUP_SECONDS, TimeUnit.SECONDS)) {

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "sdk-site"))
+sys.path.insert(0, os.path.join(HERE, "..", "site"))
 
 import codeassist_index as index  # noqa: E402
 
@@ -21,7 +21,7 @@ def lines_of(root):
     out = tempfile.NamedTemporaryFile(delete=False, suffix=".txt")
     out.close()
     subprocess.run([sys.executable, "-m", "codeassist_index", root, out.name], check=True,
-                   cwd=os.path.join(HERE, "..", "sdk-site"), capture_output=True)
+                   cwd=os.path.join(HERE, "..", "site"), capture_output=True)
     with open(out.name, encoding="utf-8") as f:
         result = f.read().splitlines()
     os.unlink(out.name)

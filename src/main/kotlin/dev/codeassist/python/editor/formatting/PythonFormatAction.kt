@@ -35,7 +35,7 @@ class PythonFormatAction(
     },
     onPerform = { ctx ->
         val text = ctx.documentText ?: return@SimpleAction ActionResult.NONE
-        val launcher = sdk.launcher ?: return@SimpleAction ActionResult.NONE
+        if (sdk.launcher == null) return@SimpleAction ActionResult.NONE
         val lineLength = lineLengthFor(ctx.activeFilePath?.toString())
 
         val outcome = withTimeoutOrNull(FORMAT_TIMEOUT_MS) {
@@ -43,7 +43,6 @@ class PythonFormatAction(
                 runBlack(
                     sdk,
                     log,
-                    launcher.toString(),
                     text,
                     lineLength,
                     cancellation,
@@ -144,18 +143,15 @@ private fun readLineLength(toml: String): Int? {
 private fun runBlack(
     sdk: PythonSdk,
     log: Logger,
-    launcher: String,
     text: String,
     lineLength: Int,
     cancellation: ProcessCancellation,
 ): BlackOutcome {
     val process = try {
-        ProcessBuilder(launcher, "-c", blackCommand(lineLength))
-            .apply { environment().putAll(sdk.environment()) }
-            .start()
+        sdk.python("-c", blackCommand(lineLength)).start()
     } catch (e: IOException) {
         log.warn("black could not start: ${e.message}")
-        return BlackOutcome.Failed("the Python interpreter could not start")
+        return BlackOutcome.Failed(e.message ?: "the Python interpreter could not start")
     }
 
     cancellation.attach(process)

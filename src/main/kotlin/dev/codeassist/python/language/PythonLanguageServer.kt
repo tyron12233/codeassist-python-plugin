@@ -38,8 +38,6 @@ internal class PythonLanguageServer(
             return null
         }
 
-        val launcher = sdk.launcher ?: return null
-
         contexts[context.projectRoot] = context
 
         // Drop staged copies whose module or manifest is gone, rather than letting sdk.home/packages accumulate
@@ -60,12 +58,9 @@ internal class PythonLanguageServer(
 
         return LanguageServerConnection.process(
             // Jedi reports syntax errors. PythonPyflakesProvider reports syntax errors and pyflakes findings.
-            // UNVERIFIED: check the installed package to confirm that `jedi_language_server.cli` defines `cli()`.
-            listOf(
-                launcher.toString(),
-                "-c",
-                "import sys; from jedi_language_server.cli import cli; sys.exit(cli())",
-            ),
+            // -P keeps the project folder, which is the working directory, off sys.path: a project's own string.py
+            // or types.py would otherwise be run in place of the standard library's, and stop the server.
+            sdk.python("-P", "-c", "import sys; from jedi_language_server.cli import cli; sys.exit(cli())").command(),
             context.root,
             sdk.environment(),
         )
@@ -121,16 +116,6 @@ internal class PythonLanguageServer(
      * times a minute while editing a manifest—would tear down and reinitialize a perfectly good running server
      * for no reason, discarding whatever Jedi had already indexed and making every in-flight request against it
      * fail, right as the user is mid-edit.
-     *
-     * CORRECTION: an earlier version of this comment claimed `restart()` also spends the host's crash-loop
-     * budget ("several [restarts] within a few minutes leave the server down until the project is reopened").
-     * CONFIRMED FALSE by reading the host's own `LspSessionManager.kt`: `restart()` calls `session.shutdown()`,
-     * which sets the session to `State.CLOSED`—a state `sessionFor()` always replaces with a fresh session on
-     * the next request, with no budget check. Only `State.FAILED` (an actual crash) is counted toward the
-     * crash-loop limit.
-     *
-     * So the guard below is not a crash-loop safeguard; it is purely to avoid the disruption described above.
-     * Only an attempt that actually staged a new generation restarts the server now.
      */
     fun onPackagesChanged() {
         val changed = refreshLeases()
@@ -166,10 +151,8 @@ internal class PythonLanguageServer(
     /**
      * The staged packages folder of every known module, the folders Jedi adds to its `sys.path` as `workspace.extraPaths`.
      *
-     * [PythonPackages.stagedDir], not [PythonPackages.packagesDir]: the project folder is often external
-     * storage, which cannot `dlopen` a compiled extension module—see that doc comment. Jedi itself only
-     * needs these for name resolution, not execution, but it still has to `import` a C-extension-backed
-     * package to introspect it. The same restriction applies either way.
+     * In the plugin's private storage: shared storage cannot load the compiled extension modules Jedi imports to
+     * inspect.
      */
     private fun extraPaths(): List<String> =
         leases.values.map { it.path.toString() }.distinct()

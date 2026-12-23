@@ -457,6 +457,45 @@ def add_dependency(text, requirement):
     return new_text
 
 
+def remove_dependency(text, name):
+    """[text] without the [project].dependencies entries for the distribution [name]. Unchanged when there is none."""
+    deps = read_dependencies(text)
+    wanted = _name(name)
+    if deps is None or all(_name(d) != wanted for d in deps):
+        return text
+    toks, entry = _locate(text)
+    open_i, close_i, elements, commas = _array(toks, entry[2], entry[3])
+    kept = [d for d in deps if _name(d) != wanted]
+    out = text
+    # From the end, so earlier positions stay valid.
+    for n in range(len(elements) - 1, -1, -1):
+        if _name(deps[n]) != wanted:
+            continue
+        j = elements[n]
+        comma = next((c for c in commas if c > j and (n + 1 == len(elements) or c < elements[n + 1])), None)
+        start, end = toks[j].start, toks[j].end
+        if comma is not None:
+            if any(toks[k].kind == "comment" for k in range(j + 1, comma)):
+                raise Refused("a comment follows the requirement; edit pyproject.toml by hand")
+            end = toks[comma].end
+        elif n > 0 and commas:
+            # The last element without a trailing comma takes the comma before it along.
+            before = commas[-1]
+            if any(toks[k].kind == "comment" for k in range(before + 1, j)):
+                raise Refused("a comment precedes the requirement; edit pyproject.toml by hand")
+            start = toks[before].start
+        line_start = out.rfind("\n", 0, start) + 1
+        line_end = out.find("\n", end)
+        if not out[line_start:start].strip() and line_end >= 0 and not out[end:line_end].strip():
+            start, end = line_start, line_end + 1
+        elif comma is not None:
+            while out[end:end + 1] in (" ", "\t"):
+                end += 1
+        out = out[:start] + out[end:]
+    _verify(text, out, kept, toks[open_i].start, toks[close_i].end)
+    return out
+
+
 def _write_atomic(path, data):
     folder = os.path.dirname(os.path.abspath(path))
     mode = stat.S_IMODE(os.stat(path).st_mode)
@@ -539,8 +578,8 @@ def _main(argv, stdin_bytes):
             emit({"status": "planned", "text": new_text})
         return 0
 
-    if len(argv) != 2 or argv[0] not in ("read", "add", "project"):
-        emit({"status": "usage", "reason": "use: read <file> | project <file> | add <file> | plan"})
+    if len(argv) != 2 or argv[0] not in ("read", "add", "remove", "project"):
+        emit({"status": "usage", "reason": "use: read <file> | project <file> | add <file> | remove <file> | plan"})
         return 1
     command, path = argv
     try:
@@ -584,8 +623,7 @@ def _main(argv, stdin_bytes):
         emit({"status": "refused", "reason": "stdin must be JSON with a \"requirement\" string"})
         return 0
     try:
-        before = read_dependencies(text)
-        new_text = add_dependency(text, requirement)
+        new_text = (remove_dependency if command == "remove" else add_dependency)(text, requirement)
     except Refused as e:
         emit({"status": "refused", "reason": str(e)})
         return 0
@@ -597,12 +635,13 @@ def _main(argv, stdin_bytes):
     except OSError as e:
         emit({"status": "refused", "reason": f"cannot write the file: {e.strerror}"})
         return 0
-    emit({"status": "added", "dependencies": sorted(set(d.strip() for d in (before or []) + [requirement]))})
+    status = "removed" if command == "remove" else "added"
+    emit({"status": status, "dependencies": sorted(set(d.strip() for d in read_dependencies(new_text) or []))})
     return 0
 
 
 if __name__ == "__main__":
     import sys
 
-    stdin_bytes = sys.stdin.buffer.read() if sys.argv[1:2] in (["add"], ["plan"]) else b""
+    stdin_bytes = sys.stdin.buffer.read() if sys.argv[1:2] in (["add"], ["remove"], ["plan"]) else b""
     raise SystemExit(_main(sys.argv[1:], stdin_bytes))

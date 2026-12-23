@@ -1,8 +1,10 @@
 package dev.codeassist.python.sdk
 
-
-import android.util.Log
+import android.os.Build
+import dev.ide.platform.log.Logger
 import dev.ide.plugin.PluginRegistration
+import java.io.IOException
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -10,200 +12,138 @@ import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 /**
- * Manages the bundled CPython runtime and its standard library.
+ * The bundled CPython: where it is, how it is unpacked and how it is started.
  *
- * The interpreter is packaged as `libpythonlaunch.so` and executed from the
- * plugin's native library directory. The standard library and bundled packages
- * are stored in `assets/python-sdk.zip` and extracted into the plugin's private
- * directory on first use.
- *
- * The runtime requires `LD_LIBRARY_PATH` to reference its native libraries and
- * `PYTHONHOME` to reference the extracted Python installation.
+ * The interpreter is `libpythonlaunch.so`, run from the plugin's native library directory because Android only
+ * executes files it extracted there itself. The standard library and the bundled tools are assets, unpacked into
+ * the plugin's private directory on first use: one archive every device shares, and one with the extension
+ * modules of the device's ABI.
  */
-class PythonSdk(private val reg: PluginRegistration) {
+class PythonSdk(private val reg: PluginRegistration, private val log: Logger? = null) {
 
     sealed interface Status {
         data class Ready(val version: String) : Status
         data class Unavailable(val reason: String) : Status
     }
 
-    /**
-     * Plugin-private storage, falling back to the plugin data directory
-     * on hosts that predate SPI 3.4.0.
-     */
-    val home: Path by lazy {
-        try {
-            reg.privateDataDir
-        } catch (e: LinkageError) {
-            reg.dataDir
-        }
-    }
+    /** Plugin-private storage. Internal, so extension modules in it can be loaded. */
+    val home: Path get() = reg.privateDataDir
 
-    /** Root of the extracted Python installation. */
-    val root: Path
-        get() = home.resolve("python")
+    /** Root of the unpacked Python installation. */
+    val root: Path get() = home.resolve("python")
 
-    /**
-     * Site packages belonging to the bundled interpreter.
-     *
-     * Used by ensurepip and the standard-library name index.
-     * Project dependencies are installed separately through
-     * [dev.codeassist.python.project.pip.PythonPackages].
-     */
-    val sitePackages: Path
-        get() = root.resolve("lib/python3.14/site-packages")
+    /** The bundled tools' packages. A project's own packages live elsewhere, in PythonPackages. */
+    val sitePackages: Path get() = root.resolve("$LIB/site-packages")
 
-    /** Native interpreter launcher, or null when it is not packaged. */
-    val launcher: Path?
-        get() = reg.nativeLibrary("pythonlaunch")
-            ?.takeIf(Files::isRegularFile)
+    /** The interpreter, or null when this APK carries none for the device. */
+    val launcher: Path? get() = reg.nativeLibrary("pythonlaunch")?.takeIf(Files::isRegularFile)
 
     @Volatile
     private var ready: Status.Ready? = null
 
-    /**
-     * Prepares the runtime installation.
-     *
-     * Extracts the bundled SDK when necessary and creates the runtime's
-     * home and temporary directories.
-     */
+    /** Unpacks the runtime if this version of it is not there yet. Blocks: call it off the UI thread. */
     @Synchronized
     fun prepare(): Status {
         ready?.let { return it }
-
-        if (launcher == null) {
-            return Status.Unavailable(
-                "The Python interpreter is not packaged in this plugin."
-            )
-        }
+        if (launcher == null) return Status.Unavailable(NO_PYTHON)
 
         return try {
-            Files.createDirectories(home)
             unpackIfNeeded()
-
-            listOf("home", "tmp").forEach { directory ->
-                Files.createDirectories(home.resolve(directory))
-            }
-
+            for (directory in listOf("home", "tmp")) Files.createDirectories(home.resolve(directory))
             Status.Ready(VERSION).also { ready = it }
         } catch (e: Exception) {
-            Log.d(TAG, "could not prepare the Python tree", e)
-
-            Status.Unavailable(
-                "The Python tree could not be prepared: ${e.message}"
-            )
+            log?.warn("could not unpack Python: $e")
+            Status.Unavailable("Python could not be unpacked: ${e.message}")
         }
     }
 
     /**
-     * Returns the environment required by Python processes.
+     * A process running the interpreter with [arguments], ready to start. Every interpreter launch goes through
+     * here, so none can run against a runtime that is missing or half unpacked.
      *
-     * Configures the interpreter, native library lookup, UTF-8 I/O,
-     * and private home and temporary directories.
+     * @throws IOException when there is no usable runtime; the message says why.
      */
-    fun environment(): Map<String, String> {
-        val nativeDir = launcher?.parent?.toString()
-
-        return mapOf(
-            "PYTHONHOME" to root.toString(),
-            "PYTHONNOUSERSITE" to "1",
-            "PYTHONUTF8" to "1",
-            "PYTHONIOENCODING" to "utf-8",
-            "LD_LIBRARY_PATH" to listOfNotNull(
-                nativeDir,
-                System.getenv("LD_LIBRARY_PATH")
-                    ?.takeIf(String::isNotEmpty)
-            ).joinToString(":"),
-            "HOME" to home.resolve("home").toString(),
-            "TMPDIR" to home.resolve("tmp").toString(),
-            "TERM" to "dumb"
-        )
+    fun python(arguments: List<String>): ProcessBuilder {
+        val status = prepare()
+        if (status is Status.Unavailable) throw IOException(status.reason)
+        val executable = launcher ?: throw IOException(NO_PYTHON)
+        return ProcessBuilder(listOf(executable.toString()) + arguments)
+            .apply { environment().putAll(this@PythonSdk.environment()) }
     }
 
-    /**
-     * Extracts the SDK when its version or asset digest has changed.
-     */
+    fun python(vararg arguments: String): ProcessBuilder = python(arguments.asList())
+
+    /** The environment of every Python process, the user's programs included. */
+    fun environment(): Map<String, String> = mapOf(
+        "PYTHONHOME" to root.toString(),
+        "PYTHONNOUSERSITE" to "1",
+        "PYTHONUTF8" to "1",
+        "PYTHONIOENCODING" to "utf-8",
+        "LD_LIBRARY_PATH" to listOfNotNull(
+            launcher?.parent?.toString(),
+            System.getenv("LD_LIBRARY_PATH")?.takeIf(String::isNotEmpty),
+        ).joinToString(":"),
+        // Android has no certificate bundle OpenSSL can read, so HTTPS would fail in every program.
+        "SSL_CERT_FILE" to sitePackages.resolve("pip/_vendor/certifi/cacert.pem").toString(),
+        "HOME" to home.resolve("home").toString(),
+        "TMPDIR" to home.resolve("tmp").toString(),
+        "PIP_DISABLE_PIP_VERSION_CHECK" to "1",
+        "TERM" to "dumb",
+    )
+
     private fun unpackIfNeeded() {
+        val abi = Build.SUPPORTED_ABIS.firstOrNull { it in ABIS } ?: throw IOException(NO_PYTHON)
+        val assets = listOf("assets/python-common.zip", "assets/python-$abi.zip")
+
+        // Written last, so an interrupted unpack is done again.
         val stamp = root.resolve(".unpacked")
-        val expected = "$VERSION ${assetDigest()}"
+        val expected = "$VERSION ${digestOf(assets)}"
+        if (runCatching { String(Files.readAllBytes(stamp)) }.getOrNull() == expected) return
 
-        val unpacked = runCatching {
-            String(Files.readAllBytes(stamp)).trim()
-        }.getOrNull()
-
-        if (unpacked == expected) return
-
-        val stream = javaClass.classLoader?.getResourceAsStream(ASSET)
-            ?: throw IllegalStateException("$ASSET is not packaged in this plugin")
-
-        // Remove incomplete or outdated installations before extraction.
-        if (Files.exists(root)) {
-            root.toFile().deleteRecursively()
-        }
-
+        root.toFile().deleteRecursively()
         Files.createDirectories(root)
+        for (asset in assets) unpack(asset)
+        Files.write(stamp, expected.toByteArray())
+    }
 
-        var files = 0
-
-        ZipInputStream(stream.buffered()).use { zip ->
+    private fun unpack(asset: String) {
+        ZipInputStream(open(asset).buffered()).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 val target = root.resolve(entry.name).normalize()
-
-                require(target.startsWith(root)) {
-                    "entry escapes the Python directory: ${entry.name}"
-                }
-
+                require(target.startsWith(root)) { "entry escapes the Python directory: ${entry.name}" }
                 if (entry.isDirectory) {
                     Files.createDirectories(target)
                 } else {
                     Files.createDirectories(target.parent)
-                    Files.copy(
-                        zip,
-                        target,
-                        StandardCopyOption.REPLACE_EXISTING
-                    )
-                    files++
+                    Files.copy(zip, target, StandardCopyOption.REPLACE_EXISTING)
                 }
-
-                zip.closeEntry()
             }
         }
-
-        Files.write(stamp, expected.toByteArray())
-        Log.d(TAG, "unpacked $files Python files")
     }
 
-    /** Calculates the SHA-256 digest of the bundled SDK archive. */
-    private fun assetDigest(): String {
-        val stream = javaClass.classLoader?.getResourceAsStream(ASSET)
-            ?: throw IllegalStateException("$ASSET is not packaged in this plugin")
-
+    private fun digestOf(assets: List<String>): String {
         val digest = MessageDigest.getInstance("SHA-256")
-
-        stream.use { input ->
-            val buffer = ByteArray(DIGEST_BUFFER_BYTES)
-
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-
-                digest.update(buffer, 0, count)
+        val buffer = ByteArray(64 * 1024)
+        for (asset in assets) {
+            open(asset).use { input ->
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
             }
         }
-
-        return digest.digest().joinToString("") {
-            "%02x".format(it)
-        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
+
+    private fun open(asset: String): InputStream =
+        javaClass.classLoader?.getResourceAsStream(asset) ?: throw IOException(NO_PYTHON)
 
     companion object {
-        const val ASSET = "assets/python-sdk.zip"
-
-        /** Incremented whenever the bundled Python SDK is updated. */
-        const val VERSION = "3.14.10-21"
-
-        const val TAG = "CsPython"
-        const val DIGEST_BUFFER_BYTES = 64 * 1024
+        const val VERSION = "3.14.11"
+        const val NO_PYTHON = "This plugin APK has no Python for this device."
+        private const val LIB = "lib/python3.14"
+        private val ABIS = setOf("arm64-v8a", "x86_64")
     }
 }

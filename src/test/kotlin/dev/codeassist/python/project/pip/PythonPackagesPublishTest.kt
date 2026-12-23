@@ -68,38 +68,7 @@ class PythonPackagesPublishTest {
         assertTrue(PythonPackages.hasRequirements(module))
     }
 
-    @Test
-    fun droppedPackagesLeaveTheActiveEnvironmentAndTheProjectCopy() {
-        val module = module()
-        val sdk = sdkHome()
-        setManifest(module, "pkga\npkgb\nshared\n")
-        activate(sdk, module, "pkga", "pkgb", "shared")
 
-        setManifest(module, "pkga\nshared\n")
-        val second = built("pkga", "shared")
-        write(second.resolve("codeassist_index.txt"), "")
-        PythonPackages.activate(sdk, module, second, digest(module))
-        PythonPackages.mirrorProjectCopy(sdk, module)
-
-        assertTrue(PythonPackages.isInstalled(sdk, module))
-        assertEquals(setOf("pkga", "shared"), packageNames(PythonPackages.stagedDir(sdk, module)))
-        assertEquals(setOf("pkga", "shared"), packageNames(PythonPackages.packagesDir(module)))
-        assertFalse(Files.exists(PythonPackages.packagesDir(module).resolve("codeassist_index.txt")))
-        assertFalse(Files.exists(PythonPackages.packagesDir(module).resolve("install-digest.txt")))
-    }
-
-    @Test
-    fun emptyManifestActivatesAnEmptyEnvironment() {
-        val module = module()
-        val sdk = sdkHome()
-        setManifest(module, "# all removed\n")
-        PythonPackages.activate(sdk, module, null, digest(module))
-        PythonPackages.mirrorProjectCopy(sdk, module)
-
-        assertTrue(PythonPackages.isInstalled(sdk, module))
-        assertEquals(emptySet<String>(), packageNames(PythonPackages.stagedDir(sdk, module)))
-        assertEquals(emptySet<String>(), packageNames(PythonPackages.packagesDir(module)))
-    }
 
     // ---- Manifest inputs and digest ----
 
@@ -341,86 +310,11 @@ class PythonPackagesPublishTest {
         assertFalse(Files.exists(PythonPackages.stagedDir(sdk, module).parent))
     }
 
-    @Test
-    fun repeatedRecoveryAfterTerminationGivesTheSameResult() {
-        val module = module()
-        val sdk = sdkHome()
-        setManifest(module, "pkga\n")
-        activate(sdk, module, "pkga")
-        PythonPackages.mirrorProjectCopy(sdk, module)
-        val rootDir = PythonPackages.stagedDir(sdk, module).parent
-        write(rootDir.resolve("gen-9").resolve("junk.py"), "")
-        write(rootDir.resolve("current.tmp"), "9\n")
-
-        PythonPackages.sweepStaged(sdk)
-        val afterFirst = Pair(packageNames(PythonPackages.stagedDir(sdk, module)), packageNames(PythonPackages.packagesDir(module)))
-        PythonPackages.sweepStaged(sdk)
-        PythonPackages.sweepStaged(sdk)
-
-        assertEquals(afterFirst, Pair(packageNames(PythonPackages.stagedDir(sdk, module)), packageNames(PythonPackages.packagesDir(module))))
-        assertEquals(setOf("pkga"), afterFirst.first)
-        assertFalse(Files.exists(rootDir.resolve("gen-9")))
-    }
 
     // ---- Project copy ----
 
-    @Test
-    fun projectCopyInterruptedBetweenRenamesIsPromoted() {
-        val module = module()
-        val sdk = sdkHome()
-        setManifest(module, "pkga\n")
-        activate(sdk, module, "pkga")
-        PythonPackages.mirrorProjectCopy(sdk, module)
 
-        // Crash after the old copy moved aside and the new copy was marked ready, before the new one was renamed in.
-        Files.move(PythonPackages.packagesDir(module), module.resolve(PythonPackages.DIR_OLD))
-        write(module.resolve(PythonPackages.DIR_NEW).resolve("pkgb").resolve("__init__.py"), "")
-        write(PythonPackages.stagedDir(sdk, module).parent.resolve("mirror-ready"),
-        "${currentGeneration(sdk, module)} ${digest(module)}\n")
 
-        PythonPackages.sweepStaged(sdk)
-
-        assertEquals(setOf("pkgb"), packageNames(PythonPackages.packagesDir(module)))
-        assertFalse(Files.exists(module.resolve(PythonPackages.DIR_OLD)))
-        assertFalse(Files.exists(module.resolve(PythonPackages.DIR_NEW)))
-    }
-
-    @Test
-    fun projectCopyWithAMarkerThatIsNotCompleteIsNotPromoted() {
-        val module = module()
-        val sdk = sdkHome()
-        setManifest(module, "pkga\n")
-        activate(sdk, module, "pkga")
-        PythonPackages.mirrorProjectCopy(sdk, module)
-
-        // Crash while the marker itself was being written: the digest is cut short.
-        Files.move(PythonPackages.packagesDir(module), module.resolve(PythonPackages.DIR_OLD))
-        write(module.resolve(PythonPackages.DIR_NEW).resolve("pkgb").resolve("__init__.py"), "")
-        write(PythonPackages.stagedDir(sdk, module).parent.resolve("mirror-ready"),
-        "${currentGeneration(sdk, module)} abc12")
-
-        PythonPackages.sweepStaged(sdk)
-
-        assertEquals(setOf("pkga"), packageNames(PythonPackages.packagesDir(module)))
-        assertFalse(Files.exists(module.resolve(PythonPackages.DIR_NEW)))
-    }
-
-    @Test
-    fun projectCopyInterruptedDuringCopyIsDiscarded() {
-        val module = module()
-        val sdk = sdkHome()
-        setManifest(module, "pkga\n")
-        activate(sdk, module, "pkga")
-        PythonPackages.mirrorProjectCopy(sdk, module)
-
-        // Crash while copying: the new copy is partial and no marker was written.
-        write(module.resolve(PythonPackages.DIR_NEW).resolve("pkgz").resolve("partial.py"), "")
-
-        PythonPackages.sweepStaged(sdk)
-
-        assertEquals(setOf("pkga"), packageNames(PythonPackages.packagesDir(module)))
-        assertFalse(Files.exists(module.resolve(PythonPackages.DIR_NEW)))
-    }
 
     @Test
     fun discardBuildsRemovesLeftoversFromAnInterruptedRun() {

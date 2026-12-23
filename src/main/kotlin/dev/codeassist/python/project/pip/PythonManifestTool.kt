@@ -206,19 +206,16 @@ internal object PythonManifestTool {
 
     /** Runs `python -m pyproject_deps <args>` and parses its one-line JSON answer. */
     private fun run(sdk: PythonSdk, args: List<String>, stdin: String?): JSONObject? {
-        val launcher = sdk.launcher ?: return null
+        if (sdk.launcher == null) return null
         var stderrFile: Path? = null
 
         return try {
             val errorFile = Files.createTempFile("pyproject-deps-", ".stderr")
             stderrFile = errorFile
 
-            val process = ProcessBuilder(
-                listOf(launcher.toString(), "-m", "pyproject_deps") + args
-            )
-            .redirectError(errorFile.toFile())
-            .apply { environment().putAll(sdk.environment()) }
-            .start()
+            val process = sdk.python(listOf("-m", "pyproject_deps") + args)
+                .redirectError(errorFile.toFile())
+                .start()
 
             process.outputStream.bufferedWriter(Charsets.UTF_8).use {
                 it.write(stdin.orEmpty())

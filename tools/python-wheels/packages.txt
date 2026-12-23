@@ -1,0 +1,8 @@
+# The Android wheels this repository builds, in build order: a package comes after what it compiles against.
+# <package> <version> <sha256 of its PyPI sdist> <meson|setuptools> <cibuildwheel config settings>
+numpy 2.5.5 5cddc243c75114ba845f01b1f87aca1572dbf7b6c2d88636ed3e1d2bccd7f1bf meson setup-args=-Dallow-noblas=true
+kiwisolver 1.5.1 f1303ef2eec81262a4b708c3e858afe58d7c75ad91c1c05266eda7673369859a setuptools
+contourpy 1.4.0 20156f5a1ac4f8ce02656e39a61e82164a3d359796dc8026f75b062783d500e1 meson
+pillow 13.0.0 cdcd1ba258178f7356d74170c9a81ba4eab6a5d55748bc402a5a2a6fe6be3510 setuptools zlib=enable jpeg=enable freetype=enable webp=enable raqm=disable imagequant=disable tiff=disable lcms=disable jpeg2000=disable xcb=disable avif=disable platform-guessing=disable
+matplotlib 3.11.2 cec596316640f2b394b8f0daa0ea61a8eae82d017b620b9f202befb972a59ea4 meson
+pandas 3.1.2 66c6613dbc2b5e47c1e716d8b74e78849e19ec8ef61b60d4752e725bf61e758b meson

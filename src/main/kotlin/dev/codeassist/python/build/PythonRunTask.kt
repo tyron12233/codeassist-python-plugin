@@ -57,11 +57,6 @@ internal class PythonRunTask(
                 ctx.logger()("Python ${status.version}")
         }
 
-        val launcher = sdk.launcher
-            ?: return TaskResult.Failed(
-                "The Python interpreter is not packaged in this plugin."
-            )
-
         if (!dir.toFile().isDirectory) {
             return TaskResult.Failed("Working directory not found: $dir")
         }
@@ -82,9 +77,7 @@ internal class PythonRunTask(
 
         val exitCode = try {
             killableProcess { cancellation ->
-                val process = ProcessBuilder(
-                    listOf(launcher.toString()) + arguments
-                )
+                val process = sdk.python(arguments)
                     .directory(dir.toFile())
                     .redirectErrorStream(true)
                     .apply {
@@ -93,7 +86,6 @@ internal class PythonRunTask(
                             redirectInput(stdinFile.toFile())
                         }
 
-                        environment().putAll(sdk.environment())
                         environment()["PYTHONUNBUFFERED"] = "1"
 
                         // Use the staged package copy so compiled extension modules

@@ -117,12 +117,8 @@ internal object PythonNewFileTemplates {
                 title = "Python File",
                 nameLabel = "Name",
                 iconId = PythonFileIcons.PYTHON,
-                // Unlike the C# plugin's CsNewFiles (which sniffs the directory for a .csproj or sibling .cs
-                // files, since it has no module registry handy there), the UI and engine facets share a
-                // classloader (confirmed project pattern), so this reaches PythonModules directly instead of
-                // guessing from the filesystem. UNVERIFIED: whether PythonModules has already seen this
-                // directory (via PythonContextProvider.contextFor) by the time the New menu asks — if not,
-                // the entry just doesn't show, rather than showing somewhere wrong.
+                // Both facets load on one classloader, so the module registry is shared. A module it has not seen
+                // yet offers no Python files, rather than offering them in the wrong place.
                 appliesTo = { dirPath -> PythonModules.forPath(dirPath) != null },
                 kinds = listOf(
                     NewFileKind(

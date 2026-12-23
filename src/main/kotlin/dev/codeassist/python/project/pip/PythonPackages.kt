@@ -12,55 +12,32 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Manages each module's installed Python packages and their active generation.
  *
  * [PythonPackageManifest] owns manifest discovery, dependency hashing, and symbolic-link validation.
- * This object owns generation storage, activation, leases, cleanup, and the project-side package copy.
+ * This object owns generation storage, activation, leases and cleanup.
  *
  * Packages are installed into private generation directories under sdk.home. Each generation is complete
  * and immutable after activation. The active generation is selected by the `current` pointer, whose
  * replacement is the activation commit point.
  *
- * The `.python_packages` directory inside the project is a copy kept for browsing. The interpreter and
- * language server use the active generation under sdk.home instead.
- *
  * Readers hold a [Lease] while using a generation. Activation and cleanup select generations to delete
  * under the same lock used by [acquire], and skip generations with open leases. Deletion happens after
  * releasing that lock.
- *
- * The object lock and [projectLock] are never held together. Project-copy operations acquire a lease
- * under the object lock, release it, and then perform the copy under [projectLock].
  */
 internal object PythonPackages {
-
-    const val DIR_NAME = ".python_packages"
-
-    /** Temporary directories used while swapping the project-side package copy. */
-    const val DIR_NEW = ".python_packages.new"
-    const val DIR_OLD = ".python_packages.old"
 
     private const val GENERATION = "gen-"
     private const val CURRENT = "current"
     private const val SOURCE = "source.txt"
-    private const val MIRROR_READY = "mirror-ready"
-
     /** Generation number and manifest digest, written before a generation is activated. */
     private const val GEN_DIGEST = "install-digest.txt"
 
     /** SDK version and dependency list recorded for pyproject.toml installations. */
     private const val DEPS = "deps.txt"
 
-    /** Valid generation-and-digest marker written after a project copy is complete. */
-    private val READY = Regex("""\d+ [0-9a-f]{64}""")
-
     /** Valid digest format used by [digestHex]. */
     private val HEX = Regex("[0-9a-f]{64}")
 
     /** Open lease counts, guarded by this object's monitor. */
     private val readers = HashMap<Path, Int>()
-
-    /**
-     * Serializes changes to `.python_packages`, its temporary siblings, and the ready marker.
-     * Never held together with this object's monitor.
-     */
-    private val projectLock = Any()
 
     /** The active generation, the previous generation (0 when absent), and its manifest digest. */
     private class Current(
@@ -88,9 +65,6 @@ internal object PythonPackages {
 
     fun pyprojectFile(moduleDir: Path): Path =
         PythonPackageManifest.pyprojectFile(moduleDir)
-
-    fun packagesDir(moduleDir: Path): Path =
-        moduleDir.resolve(DIR_NAME)
 
     fun isManifest(path: String): Boolean =
         PythonPackageManifest.isManifest(path)
@@ -171,8 +145,7 @@ internal object PythonPackages {
      * Returns the active generation for [moduleDir], or a nonexistent path when none is active.
      *
      * The generation lives under the plugin's private SDK directory because Android shared storage
-     * may not allow executable mappings of compiled extension modules. The project-side copy is
-     * intended for browsing; the interpreter and language server use this private generation.
+     * may not allow executable mappings of compiled extension modules.
      *
      * Reading this path does not keep the generation alive. Use [acquire] when a process needs it.
      */
@@ -270,69 +243,10 @@ internal object PythonPackages {
     }
 
     /**
-     * Replaces the project-side package copy with the active generation.
-     *
-     * The copy is completed before its ready marker is written. The old copy is moved aside only
-     * after that marker exists, and the marker is removed last.
-     */
-    fun mirrorProjectCopy(sdkHome: Path, moduleDir: Path) {
-        // Take the lease under the object lock, then copy under projectLock alone.
-        val (lease, current) = synchronized(this) {
-            val root = rootDir(sdkHome, moduleDir)
-            val current = readCurrent(root)
-                ?: throw IllegalStateException("no active generation to mirror")
-
-            val dir = generationDir(root, current.generation)
-            if (!Files.isDirectory(dir)) {
-                throw IllegalStateException("no active generation to mirror")
-            }
-
-            readers[dir] = (readers[dir] ?: 0) + 1
-            Lease(dir) to current
-        }
-
-        try {
-            synchronized(projectLock) {
-                val dir = packagesDir(moduleDir)
-                val old = moduleDir.resolve(DIR_OLD)
-                val new = moduleDir.resolve(DIR_NEW)
-                val ready = mirrorReady(sdkHome, moduleDir)
-
-                // Do not recreate a project directory that was deleted during installation.
-                if (!Files.isDirectory(moduleDir)) return@synchronized
-
-                recoverProjectCopy(sdkHome, moduleDir)
-                new.toFile().deleteRecursively()
-
-                copyTree(
-                    lease.path,
-                    new,
-                    skipNames = setOf(PythonNameIndex.PACKAGE_INDEX, GEN_DIGEST, DEPS)
-                )
-
-                Files.createDirectories(ready.parent)
-                Files.write(
-                    ready,
-                    "${current.generation} ${current.digest}\n".toByteArray(Charsets.UTF_8)
-                )
-
-                if (Files.isDirectory(dir)) Files.move(dir, old)
-                Files.move(new, dir)
-
-                old.toFile().deleteRecursively()
-                Files.deleteIfExists(ready)
-            }
-        } finally {
-            lease.close()
-        }
-    }
-
-    /**
      * Startup recovery, run before the language server starts.
      *
      * Removes environments belonging to deleted modules, temporary pointer files, and generations
-     * outside the retention set that have no open leases. It also completes or undoes interrupted
-     * project-copy swaps. Each operation is idempotent.
+     * outside the retention set that have no open leases.  Each operation is idempotent.
      */
     fun sweepStaged(sdkHome: Path) {
         val roots = runCatching {
@@ -379,9 +293,6 @@ internal object PythonPackages {
             }
 
             deleteGenerations(doomed)
-            synchronized(projectLock) {
-                recoverProjectCopy(sdkHome, moduleDir)
-            }
         }
     }
 
@@ -506,9 +417,6 @@ internal object PythonPackages {
     private fun generationDir(root: Path, number: Int): Path =
         root.resolve("$GENERATION$number")
 
-    private fun mirrorReady(sdkHome: Path, moduleDir: Path): Path =
-        rootDir(sdkHome, moduleDir).resolve(MIRROR_READY)
-
     private fun generationNumbers(root: Path): List<Int> =
         runCatching {
             Files.newDirectoryStream(root).use { entries ->
@@ -569,73 +477,5 @@ internal object PythonPackages {
             StandardCopyOption.REPLACE_EXISTING,
             StandardCopyOption.ATOMIC_MOVE
         )
-    }
-
-    /**
-     * Recovers an interrupted project-copy swap using the ready marker and the three directories.
-     *
-     * - If the project copy exists, the swap finished; temporary copies are removed.
-     * - If the project copy is missing and the marker is valid, the new copy is promoted.
-     * - If the project copy is missing and the marker is invalid, the old copy is restored when available.
-     *
-     * A new copy is never promoted without a valid marker, and an existing project copy is never removed here.
-     */
-    private fun recoverProjectCopy(sdkHome: Path, moduleDir: Path) {
-        val dir = packagesDir(moduleDir)
-        val old = moduleDir.resolve(DIR_OLD)
-        val new = moduleDir.resolve(DIR_NEW)
-        val ready = mirrorReady(sdkHome, moduleDir)
-
-        val marker = runCatching {
-            String(Files.readAllBytes(ready), Charsets.UTF_8).trim()
-        }.getOrNull()
-
-        val promotable = marker != null &&
-            READY.matches(marker) &&
-            Files.isDirectory(new)
-
-        if (!Files.isDirectory(dir)) {
-            if (promotable) {
-                Files.move(new, dir)
-            } else if (Files.isDirectory(old)) {
-                Files.move(old, dir)
-            }
-        }
-
-        if (Files.isDirectory(dir)) {
-            old.toFile().deleteRecursively()
-        }
-
-        new.toFile().deleteRecursively()
-        Files.deleteIfExists(ready)
-    }
-
-    private fun copyTree(
-        from: Path,
-        to: Path,
-        skipNames: Set<String> = emptySet()
-    ) {
-        // The module directory must already exist. Creating it here could restore a deleted project.
-        Files.createDirectory(to)
-
-        Files.walk(from).use { walk ->
-            walk.forEach { source ->
-                val relative = from.relativize(source).toString()
-                if (relative in skipNames) return@forEach
-
-                val destination = to.resolve(relative)
-
-                if (Files.isDirectory(source)) {
-                    Files.createDirectories(destination)
-                } else {
-                    Files.createDirectories(destination.parent)
-                    Files.copy(
-                        source,
-                        destination,
-                        StandardCopyOption.REPLACE_EXISTING
-                    )
-                }
-            }
-        }
     }
 }

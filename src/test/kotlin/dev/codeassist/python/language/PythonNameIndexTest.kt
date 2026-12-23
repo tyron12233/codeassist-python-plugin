@@ -3,6 +3,7 @@ package dev.codeassist.python.language
 import dev.codeassist.python.language.imports.PythonNameIndex
 import dev.codeassist.python.project.pip.PythonPackages
 import dev.codeassist.python.sdk.PythonSdk
+import dev.ide.platform.log.Log
 import dev.ide.platform.log.Logger
 import dev.ide.plugin.PluginRegistration
 import java.lang.reflect.Proxy
@@ -43,15 +44,7 @@ class PythonNameIndexTest {
 
     private fun module(): Path = Files.createDirectories(root.resolve("app"))
 
-    /**
-     * A no-op [Logger]. Built the same signature-agnostic way as [sdk]'s [PluginRegistration] fake above (a
-     * dynamic proxy answering every method) rather than a hand-written `object : Logger`, since this test
-     * module has no source for Logger's exact member list to implement against directly.
-     */
-    private fun logger(): Logger = Proxy.newProxyInstance(
-        Logger::class.java.classLoader,
-        arrayOf(Logger::class.java),
-    ) { _, _, _ -> null } as Logger
+    private fun logger(): Logger = Log.logger("test")
 
     /** Activates a generation whose package index says [name] is imported from [source]. */
     private fun activate(sdk: PythonSdk, module: Path, name: String, source: String) {

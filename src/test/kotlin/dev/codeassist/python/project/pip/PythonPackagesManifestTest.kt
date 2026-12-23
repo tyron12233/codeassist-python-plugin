@@ -143,17 +143,4 @@ class PythonPackagesManifestTest {
         )
     }
 
-    @Test
-    fun aMirrorAfterTheProjectWasDeletedDoesNotRecreateIt() {
-        val module = module()
-        val home = home()
-        write(PythonPackages.pyprojectFile(module), "[project]\ndependencies = [\"pkga\"]\n")
-        PythonPackages.activate(home, module, builtDir(), digestOfModule(module), PythonPackages.depsStamp(listOf("pkga")))
-        // The project is deleted while its install is still pending: the folder is gone, the generation is not.
-        module.toFile().deleteRecursively()
-
-        PythonPackages.mirrorProjectCopy(home, module)
-
-        assertFalse(Files.exists(module), "the mirror recreated a deleted project folder")
-    }
 }

@@ -145,7 +145,7 @@ internal class PythonPackageInstaller(
         // A deleted project's install must not run: its results would be written back into the removed folder.
         if (!Files.isDirectory(moduleDir) || !PythonPackages.hasManifest(moduleDir)) return emptyList()
 
-        val launcher = sdk.launcher ?: return emptyList()
+        if (sdk.launcher == null) return emptyList()
 
         mutex.withLock {
             // Checked inside the lock so a caller waiting on a concurrent install sees its result.
@@ -214,7 +214,7 @@ internal class PythonPackageInstaller(
 
                         // Offline or a bad requirement: pip fails here, nothing is activated, the previous environment stays.
                         val run = if (toInstall != null) {
-                            runPip(launcher, toInstall, build)
+                            runPip(toInstall, build)
                         } else {
                             PipRun(emptyList(), PipActivity.NONE)
                         }
@@ -232,14 +232,9 @@ internal class PythonPackageInstaller(
 
                             else -> {
                                 val built = build.takeIf { toInstall != null && Files.isDirectory(it) }
-                                built?.let { writeIndex(launcher, it) }
+                                built?.let { writeIndex(it) }
 
                                 PythonPackages.activate(sdk.home, moduleDir, built, digest, stamp)
-                                runCatching { PythonPackages.mirrorProjectCopy(sdk.home, moduleDir) }
-                                    .onFailure {
-                                        log.warn("could not update the project copy of the packages: ${it.message}")
-                                    }
-
                                 downloaded = toInstall != null
                                 activity = run.activity
                                 emptyList<String>()
@@ -309,13 +304,10 @@ internal class PythonPackageInstaller(
     }
 
     /** Runs pip to build [manifest]'s complete package set into [target]. Returns its problems and download/reuse activity. */
-    private suspend fun runPip(launcher: Path, manifest: Path, target: Path): PipRun =
+    private suspend fun runPip(manifest: Path, target: Path): PipRun =
         killableProcess { cancellation ->
-            val process = ProcessBuilder(
-                pipInstallCommand(launcher.toString(), manifest.toString(), target.toString())
-            )
+            val process = sdk.python(pipInstallArguments(manifest.toString(), target.toString()))
                 .redirectErrorStream(true)
-                .apply { environment().putAll(sdk.environment()) }
                 .start()
 
             cancellation.attach(process)
@@ -323,8 +315,8 @@ internal class PythonPackageInstaller(
             val output = process.inputStream.bufferedReader(Charsets.UTF_8).readText()
             val exitCode = process.waitFor()
 
-            // TEMPORARY debugging: the full pip output, so a failed install is visible in logcat. Remove after debugging.
-            log.info("pip install exit $exitCode:\n$output")
+            // Kept for a failure only: it names every package of the project.
+            if (exitCode != 0) log.warn("pip install exited with $exitCode:\n${output.takeLast(PIP_LOG_CHARS)}")
 
             if (exitCode == 0) {
                 PipRun(emptyList(), parsePipActivity(output))
@@ -340,21 +332,14 @@ internal class PythonPackageInstaller(
      * is not repeated on every install check. A new build gets its index before it is activated, so an active
      * environment always has one.
      */
-    private fun writeIndex(launcher: Path, dir: Path) {
+    private fun writeIndex(dir: Path) {
         val index = dir.resolve(PythonNameIndex.PACKAGE_INDEX)
         if (!Files.isDirectory(dir)) return
         if (Files.isRegularFile(index)) return
 
         val exitCode = runCatching {
-            ProcessBuilder(
-                launcher.toString(),
-                "-m",
-                "codeassist_index",
-                dir.toString(),
-                index.toString(),
-            )
+            sdk.python("-m", "codeassist_index", dir.toString(), index.toString())
                 .redirectErrorStream(true)
-                .apply { environment().putAll(sdk.environment()) }
                 .start()
                 .also { it.inputStream.readBytes() }
                 .waitFor()
@@ -372,5 +357,9 @@ internal class PythonPackageInstaller(
 
     private fun key(moduleDir: Path): String =
         moduleDir.toAbsolutePath().normalize().toString()
+
+    private companion object {
+        const val PIP_LOG_CHARS = 8_000
+    }
 }
 

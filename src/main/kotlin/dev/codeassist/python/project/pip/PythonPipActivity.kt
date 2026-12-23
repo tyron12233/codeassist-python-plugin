@@ -98,17 +98,15 @@ internal fun activityNotice(name: String, activity: PipActivity): String? {
 }
 
 /**
- * Builds the `pip install` command for [manifest] into [target].
+ * Builds the interpreter arguments that `pip install` [manifest] into [target].
  *
  * `--only-binary=:all:` prevents pip from falling back to source distributions. A package without a
  * compatible wheel therefore fails instead of starting a source build.
  */
-internal fun pipInstallCommand(
-    launcher: String,
+internal fun pipInstallArguments(
     manifest: String,
     target: String,
 ): List<String> = listOf(
-    launcher,
     "-m", "pip", "install",
     "--disable-pip-version-check",
     "--no-input",

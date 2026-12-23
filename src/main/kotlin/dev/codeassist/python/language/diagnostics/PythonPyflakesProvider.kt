@@ -40,7 +40,7 @@ internal class PythonPyflakesProvider(
     override val languages = setOf(LanguageId("python"))
 
     private val analyzer = AnalyzerId("pyflakes")
-    private val latestRequest = AtomicLong(0)
+    private val requests = LatestRequests()
 
     // Single-slot cache keyed by exact buffer text: an edit that changes nothing semantically (caret move,
     // undo back to the same text) re-triggers analysis but shouldn't re-spawn/re-ask the worker for an
@@ -59,7 +59,7 @@ internal class PythonPyflakesProvider(
     // Tier: per-file. The check reads only this buffer, so it needs neither the resolver nor the index.
     // Checks go to one persistent worker process, and an edit that arrives during the debounce wait supersedes this one.
     override suspend fun diagnose(target: AnalysisTarget): List<Diagnostic> {
-        val launcher = sdk.launcher ?: return emptyList()
+        if (sdk.launcher == null) return emptyList()
         val text = target.parsed.text().toString()
         target.checkCanceled()
 
@@ -68,21 +68,20 @@ internal class PythonPyflakesProvider(
 
         // Any request, cached or not, supersedes one still waiting in its debounce, so a stale request cannot
         // publish results for text that is no longer current.
-        val request = latestRequest.incrementAndGet()
+        val request = requests.next(target.file.path)
 
         cache?.let { if (it.text == text) return it.result }
 
         // Debounce: wait, then drop this request if a newer one arrived during the wait.
-        // ⚠️ UNVERIFIED: that the host accepts an empty result from a superseded request without clearing newer diagnostics.
         delay(DEBOUNCE_MS)
-        if (request != latestRequest.get()) return emptyList()
+        if (!requests.isLatest(target.file.path, request)) return emptyList()
         target.checkCanceled()
 
-        val findings = worker.check(launcher.toString(), text, TIMEOUT_MS) ?: return emptyList()
+        val findings = worker.check(text, TIMEOUT_MS) ?: return emptyList()
         target.checkCanceled()
 
         // A newer request arrived while this check ran: its answer is the one to publish, not this one.
-        if (request != latestRequest.get()) return emptyList()
+        if (!requests.isLatest(target.file.path, request)) return emptyList()
 
         val starts = lineStarts(text)
         val diagnostics = findings.lineSequence().mapNotNull { line ->

@@ -36,8 +36,7 @@ internal object PythonMains {
      * cache and dependency folders are skipped, so only the project's own sources are listed.
      *
      * The walk itself is cached per [dir] for [LISTING_TTL_MS]: [candidates] and [testFiles] are called from
-     * [PythonRunGutter]/[PythonTestGutter]'s
-     * `decorate()`, which reruns on every edit to a file that itself has a guard/is a test file — without this,
+     * the gutter providers, which reruns on every edit to a file that itself has a guard/is a test file — without this,
      * every keystroke in such a file re-walks the whole module tree from scratch, even though the file list
      * changes only when files are added or removed, not on every edit. A new or deleted file is picked up
      * within the TTL; [scanned]'s own per-file cache still reflects content edits immediately either way.
@@ -88,9 +87,15 @@ internal object PythonMains {
     /** Every `.py` file in [dir] with a module-level entry point — see [PythonEntryScan] — in file-name order. */
     fun candidates(dir: Path): List<Path> = sourcesOf(dir).filter { scanned(it) }
 
-    /** Every test file in [dir]: a `.py` file named `test*.py`, the pattern `unittest discover` looks for. */
-    fun testFiles(dir: Path): List<Path> =
-    sourcesOf(dir).filter { it.fileName.toString().startsWith("test") }
+    /** Every test file in [dir], by the names its test runner looks for. */
+    fun testFiles(dir: Path, pytest: Boolean = false): List<Path> =
+        sourcesOf(dir).filter { isTestFile(it, pytest) }
+
+    /** Whether [file] is named like a test file: `test*.py`, and with [pytest] also `*_test.py`. */
+    fun isTestFile(file: Path, pytest: Boolean = false): Boolean {
+        val name = file.fileName.toString()
+        return name.endsWith(".py") && (name.startsWith("test") || (pytest && name.endsWith("_test.py")))
+    }
 
     /**
      * The file the module's own Run row executes, or null when there is none.

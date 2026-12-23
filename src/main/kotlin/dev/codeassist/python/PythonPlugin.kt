@@ -1,8 +1,8 @@
 package dev.codeassist.python
 
 import dev.codeassist.python.build.PythonRunTaskProvider
+import dev.codeassist.python.build.PythonTestProvider
 import dev.codeassist.python.editor.PythonRunGutter
-import dev.codeassist.python.editor.PythonTestGutter
 import dev.codeassist.python.editor.formatting.PythonFormatAction
 import dev.codeassist.python.language.PythonLanguageServer
 import dev.codeassist.python.language.diagnostics.PythonCheckWorker
@@ -26,6 +26,7 @@ import dev.codeassist.python.ui.PythonFileIconProvider
 import dev.ide.analysis.DIAGNOSTIC_PROVIDER_EP
 import dev.ide.analysis.QUICK_FIX_PROVIDER_EP
 import dev.ide.build.RUN_TASK_PROVIDER_EP
+import dev.ide.build.TEST_PROVIDER_EP
 import dev.ide.lang.COMPILATION_CONTEXT_PROVIDER_EP
 import dev.ide.lang.FILE_TYPE_EP
 import dev.ide.lang.FileTypeMapping
@@ -56,14 +57,14 @@ class PythonPlugin : Plugin {
         val log = reg.logger("PythonPlugin")
         log.info("loaded")
 
-        val sdk = PythonSdk(reg)
+        val sdk = PythonSdk(reg, reg.logger("PythonSdk"))
         val messages = reg.appServices.getServiceOrNull(USER_MESSAGES)
 
         registerProjectSupport(reg, sdk)
         registerPackageFeatures(reg, sdk, messages)
         registerDiagnostics(reg, sdk, messages)
         registerActions(reg, sdk, log, messages)
-        registerEditorFeatures(reg)
+        registerEditorFeatures(reg, sdk)
     }
 
     private fun registerProjectSupport(
@@ -175,12 +176,12 @@ class PythonPlugin : Plugin {
         reg.register(UI_ACTION_EP, PythonFormatAction(sdk, log, messages))
     }
 
-    private fun registerEditorFeatures(reg: PluginRegistration) {
+    private fun registerEditorFeatures(reg: PluginRegistration, sdk: PythonSdk) {
         // contextFor() supplies the live Workspace used by PythonContextProvider.
-        // Run and test gutters use the module registry and configured run entry point.
+        // The Run gutter uses the module registry and configured run entry point.
         reg.register(COMPILATION_CONTEXT_PROVIDER_EP, PythonContextProvider())
         reg.register(EDITOR_DECORATION_EP, PythonRunGutter())
-        reg.register(EDITOR_DECORATION_EP, PythonTestGutter())
+        reg.register(TEST_PROVIDER_EP, PythonTestProvider(sdk))
     }
 
     override fun dispose() {

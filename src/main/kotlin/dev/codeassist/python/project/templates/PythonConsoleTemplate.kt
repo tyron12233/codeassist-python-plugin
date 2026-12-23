@@ -110,7 +110,7 @@ class PythonConsoleTemplate : ProjectTemplate {
 
     private companion object {
         const val GITIGNORE =
-            "__pycache__/\n*.py[cod]\n.venv/\n.pytest_cache/\n.python_packages/\n"
+            "__pycache__/\n*.py[cod]\n.venv/\n.pytest_cache/\n"
 
         val NAME_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
     }

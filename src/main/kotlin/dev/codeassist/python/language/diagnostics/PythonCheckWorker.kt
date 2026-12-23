@@ -61,10 +61,9 @@ internal class PythonCheckWorker(
 
     /** Returns tab-separated findings, or null if the check could not complete. */
     suspend fun check(
-        launcher: String,
         source: String,
         timeoutMs: Long,
-    ): String? = request(launcher, source, timeoutMs, operation = null)
+    ): String? = request(source, timeoutMs, operation = null)
 
     /**
      * Returns the import statements in [source] as tab-separated lines:
@@ -73,13 +72,11 @@ internal class PythonCheckWorker(
      * Returns null if the request could not complete.
      */
     suspend fun imports(
-        launcher: String,
         source: String,
         timeoutMs: Long,
-    ): String? = request(launcher, source, timeoutMs, operation = "imports")
+    ): String? = request(source, timeoutMs, operation = "imports")
 
     private suspend fun request(
-        launcher: String,
         source: String,
         timeoutMs: Long,
         operation: String?,
@@ -99,7 +96,7 @@ internal class PythonCheckWorker(
 
                 try {
                     withContext(Dispatchers.IO) {
-                        exchange(launcher, source, operation)
+                        exchange(source, operation)
                     }
                 } finally {
                     killer.cancel()
@@ -139,12 +136,11 @@ internal class PythonCheckWorker(
 
     /** Sends one request to the worker and reads its response. Runs on the IO dispatcher. */
     private fun exchange(
-        launcher: String,
         source: String,
         operation: String?,
     ): String? {
         val current = try {
-            worker?.takeIf { it.process.isAlive } ?: start(launcher).also { worker = it }
+            worker?.takeIf { it.process.isAlive } ?: start().also { worker = it }
         } catch (e: IOException) {
             log.warn("could not start the pyflakes worker: ${e.message}")
             return null
@@ -196,10 +192,8 @@ internal class PythonCheckWorker(
     }
 
     /** Starts the worker process and waits for its READY handshake. */
-    private fun start(launcher: String): Worker {
-        val process = ProcessBuilder(launcher, "-m", CHECK_MODULE, "--serve")
-            .apply { environment().putAll(sdk.environment()) }
-            .start()
+    private fun start(): Worker {
+        val process = sdk.python("-m", CHECK_MODULE, "--serve").start()
 
         // Log stderr separately; it is not part of the worker protocol.
         val errors = Thread {

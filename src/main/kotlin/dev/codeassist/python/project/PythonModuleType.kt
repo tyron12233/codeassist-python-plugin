@@ -1,6 +1,5 @@
 package dev.codeassist.python.project
 
-import dev.codeassist.python.project.pip.PythonPackages
 import dev.ide.model.BuildSystemId
 import dev.ide.model.ContentRole
 import dev.ide.model.DependencyScope
@@ -29,9 +28,6 @@ object PythonModuleType : ModuleType {
                 ".venv" to setOf(ContentRole.EXCLUDED),
                 "__pycache__" to setOf(ContentRole.EXCLUDED),
                 ".pytest_cache" to setOf(ContentRole.EXCLUDED),
-                PythonPackages.DIR_NAME to setOf(ContentRole.EXCLUDED),
-                PythonPackages.DIR_NEW to setOf(ContentRole.EXCLUDED),
-                PythonPackages.DIR_OLD to setOf(ContentRole.EXCLUDED),
             ),
         ),
     )
