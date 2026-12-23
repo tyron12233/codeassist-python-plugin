@@ -49,3 +49,8 @@ PYTHONPATH=../site:../build/out/assets/common/lib/python3.14/site-packages pytho
 
 Publishing a GitHub release tagged `v<version>` runs the workflow in `.github/workflows`, which builds a signed APK per
 ABI and attaches it to that release. The version is in `src/main/res/raw/codeassist_plugin.toml` and `build.gradle.kts`.
+
+## License
+
+GPL-3.0, like CodeAssist; see [LICENSE](LICENSE). The Python runtime, the bundled tools and the wheels keep their own
+licenses, which are included with each of them.
