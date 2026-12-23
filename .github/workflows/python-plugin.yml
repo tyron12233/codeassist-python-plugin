@@ -1,0 +1,142 @@
+name: Python plugin release
+
+# Builds the Python plugin as one release-signed APK per ABI and attaches them to a release of this repository as
+# CodeAssist-Python-Plugin-<version>-<abi>.apk.
+#
+# The Python the plugin carries is not in the repository: tools/python-runtime/fetch-python-android.sh downloads
+# python.org's Android builds and the bundled tools, each checked against a pinned checksum.
+#
+# Runs when a release is published (tags v*; the wheels-* releases hold packages, not the app), and by hand: with a tag
+# it attaches to that release, without one it only builds, and the APKs are this run's artifacts.
+#
+# Signing uses the IDE's upload key, from the repository secrets RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD,
+# RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD. This workflow never runs for a pull request.
+
+on:
+  release:
+    types: [ published ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the APKs to (e.g. v1.0.0); empty to only build
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: python-plugin-${{ github.event.release.tag_name || inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plugin:
+    name: Release APKs
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # By hand it builds the branch it was started on, so a fix can ship for a release that is already out.
+          ref: ${{ github.event.release.tag_name || github.ref }}
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
+
+      - name: Set up uv
+        run: pipx install uv
+
+      # The launcher is compiled with the runner's preinstalled NDK (ANDROID_NDK_HOME).
+      - name: Stage Python
+        run: tools/python-runtime/fetch-python-android.sh
+
+      - name: Test the bundled modules
+        working-directory: tools/python-runtime/tests
+        run: |
+          uv venv -q -p 3.14 ../build/testvenv
+          uv pip install -q -p ../build/testvenv/bin/python pytest pip
+          PYTHONPATH=../site:../build/out/assets/common/lib/python3.14/site-packages \
+            ../build/testvenv/bin/python -m unittest
+
+      - name: Test the plugin
+        run: ./gradlew :testDebugUnitTest --console=plain --stacktrace
+
+      # The keystore is written outside the checkout and only for the build step's lifetime.
+      - name: Build the release APKs
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          [[ -n "$RELEASE_KEYSTORE_BASE64" ]] || { echo "RELEASE_KEYSTORE_BASE64 is not set: the APKs would be unsigned" >&2; exit 1; }
+          export RELEASE_STORE_FILE="$RUNNER_TEMP/upload.jks"
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RELEASE_STORE_FILE"
+          trap 'rm -f "$RELEASE_STORE_FILE"' EXIT
+          ./gradlew :assembleRelease --console=plain --stacktrace
+
+      - name: Check and name the APKs
+        id: apks
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' src/main/res/raw/codeassist_plugin.toml | head -1)"
+          [[ -n "$version" ]] || { echo "no version in codeassist_plugin.toml" >&2; exit 1; }
+          mkdir -p dist
+          for abi in arm64-v8a x86_64; do
+            apk="build/outputs/apk/release/python-plugin-$abi-release.apk"
+            "$apksigner" verify "$apk"
+            for entry in "lib/$abi/libpythonlaunch.so" "lib/$abi/libpython3.14.so" assets/python-common.zip "assets/python-$abi.zip"; do
+              unzip -l "$apk" "$entry" >/dev/null || { echo "$apk has no $entry" >&2; exit 1; }
+            done
+            cp "$apk" "dist/CodeAssist-Python-Plugin-$version-$abi.apk"
+          done
+          "$apksigner" verify --print-certs "dist/CodeAssist-Python-Plugin-$version-arm64-v8a.apk" | grep -m1 SHA-256
+          ls -la dist
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-plugin-release
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach to ${{ env.TAG }}
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.apks.outputs.version }}
+        run: |
+          gh release upload "$TAG" dist/*.apk --clobber
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG"
+          arm64="CodeAssist-Python-Plugin-$VERSION-arm64-v8a.apk"
+          x86="CodeAssist-Python-Plugin-$VERSION-x86_64.apk"
+          {
+            echo "Attached to [$TAG](https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG)."
+            echo
+            echo "Catalog update (Supabase SQL editor):"
+            echo
+            echo '```sql'
+            echo "update public.plugin_catalog set"
+            echo "  version = '$VERSION',"
+            echo "  download_url = '$base/$arm64',"
+            echo "  size_bytes = $(stat -c %s "dist/$arm64"),"
+            echo "  page_url = 'https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG',"
+            echo "  abi_downloads = '{\"arm64-v8a\": {\"url\": \"$base/$arm64\", \"size\": $(stat -c %s "dist/$arm64")}, \"x86_64\": {\"url\": \"$base/$x86\", \"size\": $(stat -c %s "dist/$x86")}}'::jsonb,"
+            echo "  updated_at = now()"
+            echo "where id = 'dev.codeassist.python';"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
