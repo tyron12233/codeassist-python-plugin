@@ -1,0 +1,23 @@
+# What the IDE reads to decide whether to load this plugin, and how to list it in
+# Settings > Plugins. It is read without running any of the plugin's code, so it has to agree
+# with what the entry point actually registers.
+[plugin]
+id = "dev.codeassist.python"
+name = "Python"
+version = "1.0.0"
+# Must equal the IDE's PLUGIN_API_VERSION, or the plugin is rejected with that reason.
+apiVersion = 4
+description = "Runs and edits Python on the device with a bundled Python 3.14 runtime: completion and parameter help from Jedi, pyflakes errors and warnings as you type, quick fixes for undefined names and missing imports, Run for scripts, test discovery, and pyproject.toml dependency management that installs prebuilt wheels only, with packages verified before they are added"
+entryPoints = ["dev.codeassist.python.PythonPlugin"]
+uiEntryPoints = ["dev.codeassist.python.PythonUIPlugin"]
+capabilities = [
+    "ui.editorLanguage",
+    "ui.editorDecoration",
+    "ui.newFileTemplate",
+    "lang.backend",
+    "build.task",
+    "build.runTask",
+    "model.moduleType",
+    "fs.read",
+    "fs.write"
+]
