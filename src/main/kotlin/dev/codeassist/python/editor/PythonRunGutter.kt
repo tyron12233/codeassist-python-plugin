@@ -34,7 +34,9 @@ internal class PythonRunGutter : EditorDecorationProvider {
     override suspend fun decorate(
         ctx: EditorDecorationContext
     ): EditorDecorations {
-        val hits = PythonEntryScan.hits(ctx.text)
+        val hits = PythonEntryScan.hits(ctx.text).ifEmpty {
+            listOfNotNull(PythonEntryScan.scriptLine(ctx.text).takeIf { PythonMains.mayBeScript(Paths.get(ctx.path)) })
+        }
         if (hits.isEmpty()) return EditorDecorations.EMPTY
 
         val module = PythonModules.forPath(ctx.path)

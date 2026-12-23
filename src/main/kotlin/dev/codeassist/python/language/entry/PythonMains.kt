@@ -16,6 +16,7 @@ internal object PythonMains {
         val modified: Long,
         val size: Long,
         val hasEntry: Boolean,
+        val isScript: Boolean,
     )
 
     private val cache = ConcurrentHashMap<Path, Cached>()
@@ -78,7 +79,20 @@ internal object PythonMains {
     )
 
     /** Every `.py` file in [dir] with a module-level entry point ([PythonEntryScan]), in file-name order. */
-    fun candidates(dir: Path): List<Path> = sourcesOf(dir).filter { scanned(it) }
+    fun candidates(dir: Path): List<Path> = sourcesOf(dir).filter { scanned(it)?.hasEntry == true }
+
+    /** Every other `.py` file in [dir] that does something when run ([mayBeScript]), in file-name order. */
+    fun scripts(dir: Path): List<Path> =
+        sourcesOf(dir).filter { mayBeScript(it) && scanned(it)?.let { scan -> !scan.hasEntry && scan.isScript } == true }
+
+    /**
+     * Whether a file by [file]'s name can be a script to run ([PythonEntryScan.scriptLine] looks at its text): not a
+     * test, a package's `__init__`, or a file only a tool runs.
+     */
+    fun mayBeScript(file: Path): Boolean =
+        !isTestFile(file, pytest = true) && file.fileName.toString() !in NOT_SCRIPTS
+
+    private val NOT_SCRIPTS = setOf("__init__.py", "conftest.py", "setup.py")
 
     /** Every test file in [dir], by the names its test runner looks for. */
     fun testFiles(dir: Path, pytest: Boolean = false): List<Path> =
@@ -94,7 +108,7 @@ internal object PythonMains {
      * The file the module's own Run row executes, or null when there is none.
      *
      * In order: [override] (Module Settings > Run, a path relative to [dir]), `main.py` even without an entry
-     * point, then the first file that has one.
+     * point, then the first file that has one, then the first of the [scripts].
      */
     fun entry(dir: Path, override: String?): Path? {
         override?.let {
@@ -105,31 +119,27 @@ internal object PythonMains {
         val main = dir.resolve("main.py")
         if (Files.isRegularFile(main)) return main
 
-        return candidates(dir).firstOrNull()
+        return candidates(dir).firstOrNull() ?: scripts(dir).firstOrNull()
     }
 
-    private fun scanned(file: Path): Boolean {
+    private fun scanned(file: Path): Cached? {
         val modified = runCatching {
             Files.getLastModifiedTime(file).toMillis()
-        }.getOrNull() ?: return false
+        }.getOrNull() ?: return null
 
         val size = runCatching {
             Files.size(file)
-        }.getOrNull() ?: return false
+        }.getOrNull() ?: return null
 
         cache[file]?.let {
-            if (it.modified == modified && it.size == size) return it.hasEntry
+            if (it.modified == modified && it.size == size) return it
         }
 
         val text = runCatching {
             String(Files.readAllBytes(file), Charsets.UTF_8)
         }.getOrDefault("")
 
-        val hasEntry = runCatching {
-            PythonEntryScan.hasEntry(text)
-        }.getOrDefault(false)
-
-        cache[file] = Cached(modified, size, hasEntry)
-        return hasEntry
+        return Cached(modified, size, PythonEntryScan.hasEntry(text), PythonEntryScan.scriptLine(text) != null)
+            .also { cache[file] = it }
     }
 }

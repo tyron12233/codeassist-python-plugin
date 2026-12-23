@@ -76,4 +76,25 @@ class PythonMainsTest {
         write(dir, "lib.py", "def helper(): pass\n")
         assertNull(PythonMains.entry(dir, override = null))
     }
+
+    @Test
+    fun `scripts are files that call something, without a guard, and not tests or tool files`(@TempDir dir: Path) {
+        write(dir, "app.py", "print(1)\n")
+        write(dir, "guarded.py", "print(1)\nif __name__ == '__main__':\n    pass\n")
+        write(dir, "library.py", "def f():\n    print(1)\n")
+        write(dir, "setup.py", "setup()\n")
+        write(dir, "test_app.py", "print(1)\n")
+        write(dir, "app_test.py", "print(1)\n")
+
+        assertEquals(listOf(dir.resolve("app.py")), PythonMains.scripts(dir))
+        assertEquals(dir.resolve("guarded.py"), PythonMains.entry(dir, override = null))
+    }
+
+    @Test
+    fun `entry falls back to a script when no file has a guard`(@TempDir dir: Path) {
+        write(dir, "app.py", "print(1)\n")
+        write(dir, "library.py", "X = 1\n")
+
+        assertEquals(dir.resolve("app.py"), PythonMains.entry(dir, override = null))
+    }
 }

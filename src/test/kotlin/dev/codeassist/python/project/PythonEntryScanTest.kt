@@ -76,4 +76,18 @@ class PythonEntryScanTest {
         assertEquals(1, PythonEntryScan.lineOf(text, 2)) // 'b'
         assertEquals(2, PythonEntryScan.lineOf(text, 4)) // 'c'
     }
+
+    @Test
+    fun `scriptLine is the first top-level call`() {
+        assertEquals(10, PythonEntryScan.scriptLine("import os\nprint(os.name)\nmain()\n"))
+        assertEquals(0, PythonEntryScan.scriptLine("app.run (1)\n"))
+        assertEquals(12, PythonEntryScan.scriptLine("import os\r\n\nmain()\r\n"))
+    }
+
+    @Test
+    fun `scriptLine ignores definitions, statements, nested calls and docstrings`() {
+        val text = "\"\"\"Usage:\nrun()\n\"\"\"\n'''one line'''\ndef f():\n    print(1)\nif(f):\n    f()\nx = f()\n"
+        assertEquals(null, PythonEntryScan.scriptLine(text))
+        assertEquals(text.length, PythonEntryScan.scriptLine(text + "f()\n"))
+    }
 }

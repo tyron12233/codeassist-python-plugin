@@ -146,7 +146,7 @@ internal class PythonRunTaskProvider(
             "run"
         )
 
-        for (file in PythonMains.candidates(dir)) {
+        for (file in PythonMains.candidates(dir) + PythonMains.scripts(dir)) {
             if (file == entry) continue
 
             val relativePath = dir.relativize(file).toString()
