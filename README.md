@@ -4,7 +4,8 @@ Python for [CodeAssist](https://github.com/tyron12233/CodeAssist), shipped as it
 CodeAssist and the IDE picks it up (Plugins > Get plugins lists the released builds). It needs CodeAssist 3.51.0 or
 later, on a 64-bit device.
 
-Written by **themoon**, and maintained here together with the CodeAssist project.
+Written by **themoon** ([@ItIsMeYourMoon](https://github.com/ItIsMeYourMoon)), and maintained here together with the
+CodeAssist project.
 
 ## What it does
 
