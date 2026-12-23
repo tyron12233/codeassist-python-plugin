@@ -116,13 +116,8 @@ internal class PythonMissingRequirementProvider(
         return classifyImports(
             refs = refs,
             stdlib = stdlibNames,
-            // pip (and setuptools) are bundled into the interpreter's own site-packages via ensurepip:
-            // always importable, on every project. They are not in sys.stdlib_module_names (pip is not part
-            // of the standard library) and were not covered by moduleDir alone. As a result, "import pip"
-            // fell through to knownDistributions (which has no entry for it) and was flagged UNIDENTIFIED.
-            // That offered an AddRequirement("pip") fix, adding a working import as a manifest dependency
-            // and then trying to pip-install pip into itself, which is unnecessary and risks replacing
-            // its own running files.
+            // pip is bundled with the interpreter, so it can always be imported, but it is not in
+            // sys.stdlib_module_names. A manifest should not list it.
             isLocal = {
                 isLocalModule(moduleDir, it) || isLocalModule(sdk.sitePackages, it)
             },

@@ -1,19 +1,11 @@
 package dev.codeassist.python.language.entry
 
 /**
- * Finds a module-level entry point in a `.py` file's source: an `if __name__ == "__main__":` guard, or a
- * top-level `asyncio.run(...)` call - the equivalent idiom for an `async def main()` script, which has no
- * reason to ever appear behind a guard (the guard exists to protect code from running on import; a module
- * that is only ever meant to run its coroutine already gets that from `asyncio.run` being the thing that
- * drives it).
+ * Finds what makes a `.py` file runnable: an entry point ([hits]), which is an `if __name__ == "__main__":` guard or a
+ * top-level `asyncio.run(...)` call, or else any top-level call ([scriptLine]).
  *
- * Line-based, not token-based, unlike the C# plugin's `CsMainScan` (which masks comments/strings before
- * scanning C#'s richer `Main`-method signature). Both idioms are required at zero indentation, so one nested
- * inside a class or function body - which would be the wrong thing to run as the module's entry point
- * anyway - is not matched. One spelled out inside a `#` comment or a triple-quoted string/docstring is NOT
- * distinguished from a real one and would be (harmlessly) reported too: the idiom essentially never appears
- * that way in practice, so this stops short of a real tokenizer.  Flagging rather than hiding this limitation. `
- * asyncio.run(...)` split across lines, or called through an aliased import (`import asyncio as aio`), is not matched either - same line-based trade-off.
+ * It reads lines, not tokens. Only unindented lines count, so nothing inside a function or class matches. An entry
+ * point written inside a triple-quoted string is reported too, and `asyncio` imported under another name is not.
  */
 internal object PythonEntryScan {
 
@@ -33,11 +25,8 @@ internal object PythonEntryScan {
     /**
      * Document offsets of each module-level entry line, in order. Usually zero or one per file.
      *
-     * Split by hand rather than [String.lineSequence]: that method splits on "\r\n", "\n" or "\r" alike but
-     * doesn't say which terminator it consumed, so a caller tracking offsets by adding a fixed `+ 1` per line
-     * (as this used to) undercounts every line after a "\r\n" by one - offsets drift off the true position in
-     * [text] on any CRLF file, which [PythonRunGutter] passes straight to
-     * [lineOf] for the gutter mark's line number.
+     * Split by hand because [String.lineSequence] does not say whether a line ended in one character or two, and
+     * the offsets have to be exact in a file with Windows line endings.
      */
     fun hits(text: String): List<Int> {
         val offsets = mutableListOf<Int>()

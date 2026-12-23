@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Removes the AARCH64_BTI_PLT entry from the dynamic section of every library in a wheel:   drop-bti-tag.py <wheel>...
+"""Prepares a built wheel for publishing:   clean-wheel.py <wheel> [local-path...]
 
-The NDK's libc++_shared.so carries it. Android 11 and older print a warning about the entry each time the library loads,
-into the console of the user's program; later versions ignore it.
+- Removes the AARCH64_BTI_PLT entry from the dynamic section of its libraries. The NDK's libc++_shared.so carries it.
+  Android 11 and older print a warning about the entry each time the library loads, into the console of the user's
+  program; later versions ignore it.
+- Blanks every local-path, the build machine's folders, which compilers and build tools write into libraries and
+  generated modules. Each becomes slashes of the same length: offsets inside a library do not change,
+  and a library search path stays absolute, which the linker insists on.
 """
 import base64
 import csv
@@ -39,13 +43,21 @@ def without_tag(elf):
     return None
 
 
-def fix(path):
+def without_paths(data, paths):
+    for path in paths:
+        data = data.replace(path, b"/" * len(path))
+    return data
+
+
+def fix(path, paths):
     with zipfile.ZipFile(path) as wheel:
         files = [(info, wheel.read(info)) for info in wheel.infolist()]
     changed = {}
     for i, (info, data) in enumerate(files):
-        fixed = without_tag(data) if info.filename.endswith(".so") else None
-        if fixed:
+        fixed = without_paths(data, paths)
+        if info.filename.endswith(".so"):
+            fixed = without_tag(fixed) or fixed
+        if fixed != data:
             files[i] = (info, fixed)
             changed[info.filename] = fixed
     if not changed:
@@ -68,5 +80,6 @@ def fix(path):
 
 
 if __name__ == "__main__":
-    for path in sys.argv[1:]:
-        print(os.path.basename(path), *(fix(path) or ["unchanged"]))
+    folders = {spelling for folder in sys.argv[2:] for spelling in (folder.rstrip("/"), os.path.realpath(folder))}
+    longest_first = sorted((folder.encode() for folder in folders if len(folder) > 1), key=len, reverse=True)
+    print(os.path.basename(sys.argv[1]), *(fix(sys.argv[1], longest_first) or ["unchanged"]))

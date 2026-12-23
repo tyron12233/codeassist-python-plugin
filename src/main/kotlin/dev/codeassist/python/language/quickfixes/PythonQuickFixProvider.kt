@@ -114,13 +114,8 @@ internal class PythonQuickFixProvider(
      * A name with no import candidate, used as a call or attribute base, may be a package the manifest lacks.
      * Only pip can say whether it is one, so the fix adds the line only when pip finds the package.
      *
-     * The package isn't installed/indexed yet (that's exactly why [PythonNameIndex.candidates] came back empty),
-     * so unlike [withRequirement] there is no [PythonNameIndex.Import] to pair the requirement with - the fix
-     * used to add only the manifest line and leave the name unimported even after the package installed. `name.attr`
-     * is the dotted-attribute idiom for "`name` is itself the imported module" (the same assumption
-     * [PythonNameIndex.Import.isModule] encodes elsewhere), so that case also adds `import $name`. A bare call
-     * `name(...)` stays requirement-only: without an index entry there's no way to tell whether `name` is a module
-     * or a top-level callable from `from <dist> import name`, and guessing wrong would add a bad import.
+     * `name.attr` means `name` is a module, so the fix also adds `import name`. A bare call `name(...)` adds only the
+     * requirement: the name could be a module or something a package exports, and a wrong import would be worse.
      */
     private fun requirementForUndefined(
         name: String,

@@ -32,15 +32,8 @@ object PythonModuleType : ModuleType {
         ),
     )
 
-    // An empty PythonFacet, like AndroidModuleType seeding a default AndroidFacet: Module Settings then has
-    // a `[python]` table to show and edit even before a pyproject.toml exists. PythonImporter overwrites
-    // this with the real metadata the moment one is found.
-    override fun defaultFacets(): List<FacetTemplate> = listOf(
-        FacetTemplate(
-            PythonFacet.KEY,
-            PythonFacetCodec.encode(PythonFacet()),
-        ),
-    )
+    /** None: a project is described by its pyproject.toml, which module.toml does not repeat. */
+    override fun defaultFacets(): List<FacetTemplate> = emptyList()
 
     override fun supportedBuildSystems(): Set<BuildSystemId> = setOf(BuildSystemId.NATIVE)
 

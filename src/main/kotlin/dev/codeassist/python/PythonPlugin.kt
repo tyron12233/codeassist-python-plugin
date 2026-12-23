@@ -13,7 +13,6 @@ import dev.codeassist.python.language.imports.PythonImportScan
 import dev.codeassist.python.language.imports.PythonNameIndex
 import dev.codeassist.python.language.quickfixes.PythonQuickFixProvider
 import dev.codeassist.python.project.PythonContextProvider
-import dev.codeassist.python.project.PythonFacetCodec
 import dev.codeassist.python.project.PythonImporter
 import dev.codeassist.python.project.PythonModuleType
 import dev.codeassist.python.project.PythonModules
@@ -35,7 +34,6 @@ import dev.ide.lang.FILE_TYPE_EP
 import dev.ide.lang.FileTypeMapping
 import dev.ide.lang.LanguageId
 import dev.ide.lsp.LANGUAGE_SERVER_EP
-import dev.ide.model.FACET_CODEC_EP
 import dev.ide.model.FileIconExtensionPoint
 import dev.ide.model.ModuleTypeExtensionPoint
 import dev.ide.model.sync.PROJECT_IMPORTER_EP
@@ -83,10 +81,6 @@ class PythonPlugin : Plugin {
         reg.register(ModuleTypeExtensionPoint, PythonModuleType)
         reg.register(ProjectTemplateExtensionPoint, PythonConsoleTemplate())
         reg.register(FileIconExtensionPoint, PythonFileIconProvider)
-
-        // module.toml remains the project model. pyproject.toml is read into its [python] facet,
-        // just as Gradle or Amper configuration is read into [android].
-        reg.register(FACET_CODEC_EP, PythonFacetCodec)
         reg.register(PROJECT_IMPORTER_EP, PythonImporter(sdk))
     }
 

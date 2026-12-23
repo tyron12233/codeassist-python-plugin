@@ -6,7 +6,6 @@ import dev.codeassist.python.project.pip.PythonManifestTool
 import dev.codeassist.python.sdk.PythonSdk
 import dev.ide.model.BuildSystemId
 import dev.ide.model.sync.Detection
-import dev.ide.model.sync.ExternalFacet
 import dev.ide.model.sync.ExternalModule
 import dev.ide.model.sync.ExternalProjectModel
 import dev.ide.model.sync.ModelOwnership
@@ -24,11 +23,11 @@ import kotlinx.coroutines.withContext
  * Opens a folder with a `pyproject.toml` as a Python project: one module, rooted where the file is.
  *
  * The file is read by the bundled interpreter ([PythonManifestTool]). When that is not possible the sync still
- * succeeds, with a warning and an empty facet, so the project opens either way. The sync also warns when
+ * succeeds, with a warning, so the project opens either way. The sync also warns when
  * `requires-python` does not admit the bundled version ([PythonVersionSpec]).
  *
- * The IDE owns the model ([ModelOwnership.IDE]): the packages come from the manifest itself, not from the model,
- * so a project does not have to be synced again after every edit.
+ * The model takes only the project's name from the file. Its dependencies stay there, the one place they are declared
+ * and installed from. The IDE owns the model ([ModelOwnership.IDE]), so an edit to the file needs no new sync.
  */
 internal class PythonImporter(
     private val sdk: PythonSdk,
@@ -65,21 +64,15 @@ internal class PythonImporter(
         }
 
         val notes = ArrayList<SyncMessage>()
-        val facet = withContext(Dispatchers.IO) {
-            readFacet(pyproject, notes)
+        val declaredName = withContext(Dispatchers.IO) {
+            readName(pyproject, notes)
         }
 
-        val name = facet.name ?: (root.fileName?.toString() ?: "python-project")
+        val name = declaredName ?: (root.fileName?.toString() ?: "python-project")
         val module = ExternalModule(
             name = name,
             dirRelPath = ".",
             typeId = PythonModuleType.ID,
-            facets = listOf(
-                ExternalFacet(
-                    PythonFacetCodec.tomlTable,
-                    PythonFacetCodec.encode(facet),
-                ),
-            ),
         )
         val model = ExternalProjectModel(
             name = name,
@@ -90,35 +83,27 @@ internal class PythonImporter(
         return SyncOutcome(model, notes)
     }
 
-    /** Blocks on the bundled interpreter; call only from [Dispatchers.IO]. */
-    private fun readFacet(
+    /**
+     * `[project].name`, or null when there is none. Adds a warning to [notes] for what the plugin cannot use.
+     * Blocks on the bundled interpreter; call only from [Dispatchers.IO].
+     */
+    private fun readName(
         pyproject: Path,
         notes: MutableList<SyncMessage>,
-    ): PythonFacet {
+    ): String? {
         val status = sdk.prepare()
         if (status !is PythonSdk.Status.Ready) {
             notes += SyncMessage(
                 SyncSeverity.WARNING,
                 "The Python interpreter is not ready yet, so pyproject.toml could not be read this sync.",
             )
-            return PythonFacet()
+            return null
         }
 
         val metadata = PythonManifestTool.readProject(sdk, pyproject)
-        val dependencies = when (val source = PythonManifestTool.read(sdk, pyproject)) {
-            is ManifestSource.Dependencies -> source.lines
-
-            // No [project].dependencies: requirements.txt is the active manifest instead, which this facet
-            // (a projection of pyproject.toml alone) leaves empty rather than guessing at.
-            ManifestSource.Requirements -> emptyList()
-
-            is ManifestSource.Refused -> {
-                notes += SyncMessage(
-                    SyncSeverity.WARNING,
-                    "pyproject.toml: ${source.reason}",
-                )
-                emptyList()
-            }
+        val source = PythonManifestTool.read(sdk, pyproject)
+        if (source is ManifestSource.Refused) {
+            notes += SyncMessage(SyncSeverity.WARNING, "pyproject.toml: ${source.reason}")
         }
 
         val requiresPython = metadata.requiresPython
@@ -130,12 +115,7 @@ internal class PythonImporter(
             )
         }
 
-        return PythonFacet(
-            name = metadata.name,
-            version = metadata.version,
-            dependencies = dependencies,
-            requiresPython = requiresPython,
-        )
+        return metadata.name
     }
 
     companion object {

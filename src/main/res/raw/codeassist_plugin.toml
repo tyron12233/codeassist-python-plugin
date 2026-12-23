@@ -23,7 +23,6 @@ capabilities = [
     "build.task",
     "build.runTask",
     "model.moduleType",
-    "model.facet",
     "fs.read",
     "fs.write",
     "net"
