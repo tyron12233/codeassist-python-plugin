@@ -1,7 +1,7 @@
 import tomllib
 import unittest
 
-from pyproject_deps import Refused, remove_dependency
+from pyproject_deps import Refused, remove_dependency, replace_dependency
 
 
 def project(array):
@@ -30,6 +30,11 @@ class RemoveDependency(unittest.TestCase):
 
     def test_absent_is_unchanged(self):
         self.check('["a"]', "z", '["a"]')
+
+    def test_replace(self):
+        out = replace_dependency(project('["A_b==1", "c"]'), "a-b==2")
+        self.assertEqual(sorted(tomllib.loads(out)["project"]["dependencies"]), ["a-b==2", "c"])
+        self.assertEqual(replace_dependency(project("[]"), "a"), project('["a"]'))
 
     def test_malformed_is_refused(self):
         with self.assertRaises(Refused):

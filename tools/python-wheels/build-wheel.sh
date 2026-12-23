@@ -2,7 +2,8 @@
 # Builds one package's Android wheel with cibuildwheel:   build-wheel.sh <package> [abi]
 #
 # packages.txt pins each package's source and says how it is built. Wheels land in build/out, which is also where a
-# later package finds the ones it needs to build against. Needs uv, cmake, a JDK, and ANDROID_HOME with NDK
+# later package finds the ones it needs to build against. Run ../python-runtime/fetch-python-android.sh and
+# build-deps.sh first. Needs uv, cmake, a JDK, and ANDROID_HOME with NDK
 # 27.3.13750724 (cibuildwheel installs it when $ANDROID_HOME/cmdline-tools is there).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -27,8 +28,7 @@ tar xzf "$sdist" -C "$src" --strip-components=1
 
 export CIBW_ARCHS="${abi//-/_}"
 export CIBW_BUILD="cp314-android_$CIBW_ARCHS"
-export CIBW_TEST_SKIP='*' CIBW_BEFORE_ALL='' CIBW_ENABLE='' CIBW_SKIP=''
-# Packages are written for one machine to build at a time; keep a phone-sized memory budget per job.
+export CIBW_TEST_SKIP='*' CIBW_BEFORE_ALL='' CIBW_BEFORE_BUILD='' CIBW_ENABLE='' CIBW_SKIP=''
 export MAKEFLAGS=-j4 CMAKE_BUILD_PARALLEL_LEVEL=4
 export PIP_FIND_LINKS="$here/build/out"
 
@@ -40,7 +40,7 @@ case "$kind" in
     install -m 755 cc-wrapper.sh "$work/android-cc"
     install -m 755 cc-wrapper.sh "$work/android-cxx"
     # An Android extension module has to name libpython itself; meson leaves it out.
-    link="['-L$here/build/python/$abi/prefix/lib', '-lpython3.14', '-lm', '-Wl,-z,max-page-size=16384', '-Wl,--no-undefined']"
+    link="['-L$here/../python-runtime/build/src/$abi/prefix/lib', '-lpython3.14', '-lm', '-Wl,-z,max-page-size=16384', '-Wl,--no-undefined']"
     cat > "$work/android.ini" <<INI
 [binaries]
 c = '$work/android-cc'

@@ -26,9 +26,8 @@ class PluginInfoActivity : Activity() {
         body.addView(
             text(
                 "A CodeAssist plugin.\n\n" +
-                    "Install this app, then open CodeAssist and look under " +
-                    "Settings > Plugins > Installed. It loads on the IDE's next launch.\n\n" +
-                    "Entry point: PythonUiPlugin",
+                    "Open CodeAssist and look under Settings > Plugins > Installed. " +
+                    "It loads the next time the IDE starts.",
                 15f,
             )
         )

@@ -7,7 +7,7 @@ internal sealed interface IndexLookup {
     data class Found(val name: String, val version: String) : IndexLookup
 
     /**
-     * No match: the name is not on the index, or the index could not be reached. pip reports both with the same
+     * No match: the name is not on the index, has no wheel for this device, or the index could not be reached. pip reports both with the same
      * "No matching distribution found" error, so the two are not told apart here.
      */
     data object Missing : IndexLookup

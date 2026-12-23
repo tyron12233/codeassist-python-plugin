@@ -16,37 +16,25 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Installs a module's `requirements.txt` with the bundled interpreter's own pip, mirroring the C# plugin's
- * `CsPackageRestorer` (NuGet) and, less closely, the Dart plugin's `pub get`. Both were read in full before
- * this was written.
+ * Installs a module's declared packages with the bundled interpreter's pip.
  *
- * Unlike NuGet's `isRestored()`/parsed `<PackageReference>` list and `pub get`'s mtime check, this does no
- * package-level parsing: pip is handed the manifest file and does its own resolution. Each install builds the
- * module's complete package set in a private folder ([PythonPackages.newBuildDir]), checks that the manifest did
- * not change meanwhile, and activates the build as a new generation ([PythonPackages.activate]). The environment
- * in use is never modified. Currentness is a content hash of `requirements.txt` (see [PythonPackages]).
+ * pip resolves the whole manifest itself. Each install builds the module's complete package set in a private
+ * folder ([PythonPackages.newBuildDir]), checks that the manifest did not change meanwhile, and activates the build
+ * as a new generation ([PythonPackages.activate]); the environment in use is never modified. An environment is
+ * current when its recorded digest matches the manifest's content (see [PythonPackages]).
  *
- * Requires outbound network access from the device pip runs on, just like any `pip install`. Unlike the SDK's
- * own bundled packages, this is not something the plugin controls or can pre-stage.
- *
- * After an install, whether successful or not, the editor is asked to reanalyze open files through
- * [PythonRunSettings.reanalyzeOpenFiles]. This lets [PythonPyflakesProvider]
- * and other diagnostics pick up anything that depended on the install's outcome.
- *
- * [onPackagesChanged] is also invoked at the same point. It is wired by [PythonPlugin]
- * using the same post-construction `attach`and calls
- * [PythonLanguageServer.onPackagesChanged].
- *
- * That call is cheap to make unconditionally: a failed or no-op attempt is a no-op there too, by design.
- * See its own KDoc for why that distinction matters. It re-leases whatever is now staged and, only when that
- * actually moved, restarts any running language server via `LanguageServerContext.restart()` so Jedi picks up
- * the new packages.
+ * After every attempt open files are reanalyzed and [setOnPackagesChanged]'s callback runs, so diagnostics and
+ * the language server follow.
  */
 internal class PythonPackageInstaller(
     private val sdk: PythonSdk,
@@ -67,6 +55,11 @@ internal class PythonPackageInstaller(
 
     /** Problems from the last install of each module folder. Removed after a successful install. */
     private val failures = ConcurrentHashMap<String, List<String>>()
+
+    private val _running = MutableStateFlow<Set<Path>>(emptySet())
+
+    /** Module folders pip is working on. */
+    val running: StateFlow<Set<Path>> = _running.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -98,23 +91,6 @@ internal class PythonPackageInstaller(
             } finally {
                 queued.remove(dirKey)
             }
-        }
-    }
-
-    /**
-     * Adds [requirement] to [moduleDir]'s `pyproject.toml` ([PythonManifestTool.add] performs a verified
-     * single append, not a free-text rewrite) and, once written, queues an install of whatever changed.
-     *
-     * Runs in the background on [scope]. [onResult] is called from that background thread, so a caller
-     * updating Compose state must use thread-safe state (a `MutableStateFlow`), never a direct Compose call.
-     */
-    fun addDependency(moduleDir: Path, requirement: String, onResult: (AddOutcome) -> Unit) {
-        scope.launch {
-            val outcome = PythonManifestTool.add(sdk, PythonPackages.pyprojectFile(moduleDir), requirement)
-            if (outcome is AddOutcome.Added || outcome is AddOutcome.Unchanged) {
-                installInBackground(moduleDir)
-            }
-            onResult(outcome)
         }
     }
 
@@ -159,9 +135,6 @@ internal class PythonPackageInstaller(
             if (!force && lastAttempt[key(moduleDir)] == hash) return emptyList()
 
             // Read before pip runs. The new environment is recorded as built from this digest.
-            // manifestKey() above IS this same digestOf+digestHex computation over the same moduleDir with
-            // nothing mutating the manifest in between, so reuse it instead of hashing every manifest input a
-            // second time (digestOf walks -r/-c includes recursively — not free on the common no-op path).
             val digest = hash
 
             // Which manifest decides the packages. A pyproject.toml that cannot be read stops the install (see Refused).
@@ -214,7 +187,13 @@ internal class PythonPackageInstaller(
 
                         // Offline or a bad requirement: pip fails here, nothing is activated, the previous environment stays.
                         val run = if (toInstall != null) {
-                            runPip(toInstall, build)
+                            val folder = moduleDir.toAbsolutePath().normalize()
+                            _running.update { it + folder }
+                            try {
+                                runPip(toInstall, build)
+                            } finally {
+                                _running.update { it - folder }
+                            }
                         } else {
                             PipRun(emptyList(), PipActivity.NONE)
                         }

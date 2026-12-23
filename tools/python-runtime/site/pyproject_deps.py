@@ -496,6 +496,12 @@ def remove_dependency(text, name):
     return out
 
 
+def replace_dependency(text, requirement):
+    """[text] with the entries for the distribution [requirement] names replaced by it."""
+    _check_requirement(requirement)
+    return add_dependency(remove_dependency(text, _name(requirement)), requirement)
+
+
 def _write_atomic(path, data):
     folder = os.path.dirname(os.path.abspath(path))
     mode = stat.S_IMODE(os.stat(path).st_mode)
@@ -544,9 +550,17 @@ def edit_file(path, requirement):
 #       reads {"requirement": "...", "text": "..."} from stdin and writes nothing: {"status": "planned", "text": "..."},
 #       {"status": "unchanged"} or {"status": "refused", "reason": "..."}. The caller applies the new text itself.
 #
+#   python -m pyproject_deps remove <pyproject.toml>
+#       the same, with a distribution name as "requirement": {"status": "removed" | "unchanged" | "refused", ...}
+#   python -m pyproject_deps replace <pyproject.toml>
+#       like add, taking the place of what the file declares for the same distribution
+#
 # Output is always one JSON object on one line, with non-ASCII escaped, so it does not depend on the device's locale.
 # Stdin is read as UTF-8 bytes for the same reason. Exit status is 0 for every outcome the input caused, and 1 only for
 # bad usage, so the caller can tell a refusal from a crash.
+
+EDITS = {"add": add_dependency, "remove": remove_dependency, "replace": replace_dependency}
+
 
 def _main(argv, stdin_bytes):
     import json
@@ -578,8 +592,8 @@ def _main(argv, stdin_bytes):
             emit({"status": "planned", "text": new_text})
         return 0
 
-    if len(argv) != 2 or argv[0] not in ("read", "add", "remove", "project"):
-        emit({"status": "usage", "reason": "use: read <file> | project <file> | add <file> | remove <file> | plan"})
+    if len(argv) != 2 or argv[0] not in ("read", "add", "remove", "replace", "project"):
+        emit({"status": "usage", "reason": "use: read <file> | project <file> | add <file> | remove <file> | replace <file> | plan"})
         return 1
     command, path = argv
     try:
@@ -623,7 +637,7 @@ def _main(argv, stdin_bytes):
         emit({"status": "refused", "reason": "stdin must be JSON with a \"requirement\" string"})
         return 0
     try:
-        new_text = (remove_dependency if command == "remove" else add_dependency)(text, requirement)
+        new_text = EDITS[command](text, requirement)
     except Refused as e:
         emit({"status": "refused", "reason": str(e)})
         return 0
@@ -643,5 +657,5 @@ def _main(argv, stdin_bytes):
 if __name__ == "__main__":
     import sys
 
-    stdin_bytes = sys.stdin.buffer.read() if sys.argv[1:2] in (["add"], ["remove"], ["plan"]) else b""
+    stdin_bytes = sys.stdin.buffer.read() if sys.argv[1:2] in (["add"], ["remove"], ["replace"], ["plan"]) else b""
     raise SystemExit(_main(sys.argv[1:], stdin_bytes))

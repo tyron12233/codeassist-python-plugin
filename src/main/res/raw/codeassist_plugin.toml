@@ -7,17 +7,24 @@ name = "Python"
 version = "1.0.0"
 # Must equal the IDE's PLUGIN_API_VERSION, or the plugin is rejected with that reason.
 apiVersion = 4
-description = "Runs and edits Python on the device with a bundled Python 3.14 runtime: completion and parameter help from Jedi, pyflakes errors and warnings as you type, quick fixes for undefined names and missing imports, Run for scripts, test discovery, and pyproject.toml dependency management that installs prebuilt wheels only, with packages verified before they are added"
+# The first release whose language server API can restart a server after an install.
+minHostVersion = "3.51.0"
+description = "Python on your device, with CPython 3.14 included: run scripts, get completion and parameter help, see errors as you type, format with Black, run unittest and pytest tests, and install packages from PyPI. By themoon and the CodeAssist project."
 entryPoints = ["dev.codeassist.python.PythonPlugin"]
 uiEntryPoints = ["dev.codeassist.python.PythonUIPlugin"]
 capabilities = [
+    "ui.action",
+    "ui.screen",
     "ui.editorLanguage",
     "ui.editorDecoration",
     "ui.newFileTemplate",
     "lang.backend",
+    "lang.server",
     "build.task",
     "build.runTask",
     "model.moduleType",
+    "model.facet",
     "fs.read",
-    "fs.write"
+    "fs.write",
+    "net"
 ]

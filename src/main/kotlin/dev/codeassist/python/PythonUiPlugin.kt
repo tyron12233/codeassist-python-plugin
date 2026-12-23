@@ -2,7 +2,14 @@ package dev.codeassist.python
 
 import dev.codeassist.python.ui.PythonFileIcons
 import dev.codeassist.python.ui.PythonNewFileTemplates
-import dev.ide.plugin.ui.*
+import dev.codeassist.python.ui.PackagesScreen
+import dev.codeassist.python.ui.PythonPackagesAction
+import dev.ide.plugin.ui.EditorLanguage
+import dev.ide.plugin.ui.FileIcon
+import dev.ide.plugin.ui.Screen
+import dev.ide.plugin.ui.SyntaxStyle
+import dev.ide.plugin.ui.UiPlugin
+import dev.ide.plugin.ui.UiRegistration
 
 class PythonUIPlugin : UiPlugin {
 
@@ -27,5 +34,6 @@ class PythonUIPlugin : UiPlugin {
             )
         )
         PythonNewFileTemplates.register(ui)
+        ui.screen(Screen(PythonPackagesAction.SCREEN, "Python packages") { PackagesScreen(it) })
     }
 }

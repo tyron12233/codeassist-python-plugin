@@ -302,7 +302,7 @@ internal class PythonStdlibModules(private val sdk: PythonSdk) {
 }
 
 /**
- * What pip's index says about [dist]: its name and newest version when the index has it.
+ * What pip's index says about [dist]: its name and the newest version with a wheel for this device.
  * Waits at most [LOOKUP_SECONDS].
  *
  * Runs pip, so call it only from a user action, never from diagnostics.
@@ -314,7 +314,7 @@ internal suspend fun lookupDistribution(
     if (sdk.prepare() !is PythonSdk.Status.Ready) return@withContext IndexLookup.Missing
 
     runCatching {
-        val process = sdk.python("-m", "pip", "index", "versions", dist)
+        val process = sdk.python("-m", "pip", "index", "versions", "--only-binary=:all:", dist)
             .redirectErrorStream(true)
             .start()
 

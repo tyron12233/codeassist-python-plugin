@@ -17,12 +17,15 @@ import dev.codeassist.python.project.PythonFacetCodec
 import dev.codeassist.python.project.PythonImporter
 import dev.codeassist.python.project.PythonModuleType
 import dev.codeassist.python.project.PythonModules
+import dev.codeassist.python.project.pip.PYTHON_PACKAGES
 import dev.codeassist.python.project.pip.PythonPackageInstaller
 import dev.codeassist.python.project.pip.PythonPackageWatcher
 import dev.codeassist.python.project.pip.PythonPackages
+import dev.codeassist.python.project.pip.PythonPackagesModel
 import dev.codeassist.python.project.templates.PythonConsoleTemplate
 import dev.codeassist.python.sdk.PythonSdk
 import dev.codeassist.python.ui.PythonFileIconProvider
+import dev.codeassist.python.ui.PythonPackagesAction
 import dev.ide.analysis.DIAGNOSTIC_PROVIDER_EP
 import dev.ide.analysis.QUICK_FIX_PROVIDER_EP
 import dev.ide.build.RUN_TASK_PROVIDER_EP
@@ -37,6 +40,7 @@ import dev.ide.model.FileIconExtensionPoint
 import dev.ide.model.ModuleTypeExtensionPoint
 import dev.ide.model.sync.PROJECT_IMPORTER_EP
 import dev.ide.model.template.ProjectTemplateExtensionPoint
+import dev.ide.platform.ServiceScopeLevel
 import dev.ide.platform.log.Logger
 import dev.ide.platform.notify.USER_MESSAGES
 import dev.ide.platform.notify.UserMessages
@@ -52,6 +56,7 @@ class PythonPlugin : Plugin {
     private var pyflakes: PythonPyflakesProvider? = null
     private var installer: PythonPackageInstaller? = null
     private var watcher: PythonPackageWatcher? = null
+    private var packagesModel: PythonPackagesModel? = null
 
     override fun register(reg: PluginRegistration) {
         val log = reg.logger("PythonPlugin")
@@ -98,6 +103,10 @@ class PythonPlugin : Plugin {
         installer = packageInstaller
 
         watcher = PythonPackageWatcher(reg.messageBus, packageInstaller)
+
+        val packages = PythonPackagesModel(sdk, packageInstaller)
+        packagesModel = packages
+        reg.service(PYTHON_PACKAGES, ServiceScopeLevel.APPLICATION) { packages }
 
         reg.register(
             RUN_TASK_PROVIDER_EP,
@@ -174,6 +183,7 @@ class PythonPlugin : Plugin {
         messages: UserMessages?,
     ) {
         reg.register(UI_ACTION_EP, PythonFormatAction(sdk, log, messages))
+        reg.register(UI_ACTION_EP, PythonPackagesAction())
     }
 
     private fun registerEditorFeatures(reg: PluginRegistration, sdk: PythonSdk) {
@@ -192,6 +202,9 @@ class PythonPlugin : Plugin {
         watcher = null
 
         PythonModules.setOnNewModule(null)
+
+        packagesModel?.close()
+        packagesModel = null
 
         installer?.close()
         installer = null

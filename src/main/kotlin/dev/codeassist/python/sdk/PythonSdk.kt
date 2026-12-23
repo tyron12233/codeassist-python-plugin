@@ -88,6 +88,7 @@ class PythonSdk(private val reg: PluginRegistration, private val log: Logger? = 
         "HOME" to home.resolve("home").toString(),
         "TMPDIR" to home.resolve("tmp").toString(),
         "PIP_DISABLE_PIP_VERSION_CHECK" to "1",
+        "PIP_EXTRA_INDEX_URL" to WHEEL_INDEX,
         "TERM" to "dumb",
     )
 
@@ -142,6 +143,9 @@ class PythonSdk(private val reg: PluginRegistration, private val log: Logger? = 
 
     companion object {
         const val VERSION = "3.14.11"
+
+        /** Wheels this project builds for packages that publish none for Android; see tools/python-wheels. */
+        const val WHEEL_INDEX = "https://tyron12233.github.io/codeassist-python-plugin/simple/"
         const val NO_PYTHON = "This plugin APK has no Python for this device."
         private const val LIB = "lib/python3.14"
         private val ABIS = setOf("arm64-v8a", "x86_64")

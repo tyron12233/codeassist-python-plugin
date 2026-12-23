@@ -48,16 +48,14 @@ internal data class ProjectMetadata(
     }
 }
 
-/** The result of [PythonManifestTool.add]: whether the file on disk was actually changed. */
-internal sealed interface AddOutcome {
+/** The result of [PythonManifestTool.edit]. */
+internal sealed interface EditOutcome {
+    object Written : EditOutcome
 
-    /** Written; the full dependency list afterward, in the same shape as `read`'s `ok` status. */
-    class Added(val dependencies: List<String>) : AddOutcome
+    /** The file already says so; nothing was written. */
+    object Unchanged : EditOutcome
 
-    /** The requirement was already declared exactly as given; nothing was written. */
-    object Unchanged : AddOutcome
-
-    class Refused(val reason: String) : AddOutcome
+    class Refused(val reason: String) : EditOutcome
 }
 
 /**
@@ -112,31 +110,25 @@ internal object PythonManifestTool {
         )
     }
 
+    /** What [edit] does to the list. The names are `pyproject_deps`'s commands. */
+    enum class Edit(val command: String) { ADD("add"), REMOVE("remove"), REPLACE("replace") }
+
     /**
-     * Adds [requirement] to [pyproject]'s `[project].dependencies` and writes the file (`pyproject_deps add`).
-     * See the command's own documentation for the verification it performs: it provides the same safety as
-     * [plan], but decides and writes after reading the file fresh from disk.
+     * Edits [pyproject]'s `[project].dependencies` on disk. [requirement] is a requirement, or for [Edit.REMOVE] a
+     * distribution name. The command verifies its own result and refuses, writing nothing, what it cannot do
+     * safely: a file with no such array, or [Edit.ADD] for a package declared with another specifier.
      *
-     * Use this for the file-tree "Add Python Dependency" action, which has no live editor buffer to protect.
-     * Use [plan] instead when the caller already holds the text (an open tab).
-     *
-     * Refuses (does not write) when `pyproject.toml` has no `[project].dependencies` array to add to, when the
-     * same package is already declared under a different specifier, or when the file can't be read or parsed safely.
+     * For callers without an editor buffer to protect. Use [plan] when the caller holds the text (an open tab).
      */
-    fun add(sdk: PythonSdk, pyproject: Path, requirement: String): AddOutcome {
+    fun edit(sdk: PythonSdk, pyproject: Path, edit: Edit, requirement: String): EditOutcome {
         val input = JSONObject().put("requirement", requirement).toString()
-        val json = run(sdk, listOf("add", pyproject.toString()), stdin = input)
-        ?: return AddOutcome.Refused("could not run the interpreter")
+        val json = run(sdk, listOf(edit.command, pyproject.toString()), stdin = input)
+            ?: return EditOutcome.Refused("could not run the interpreter")
 
         return when (json.optString("status")) {
-            "added" -> {
-                val array = json.optJSONArray("dependencies")
-                AddOutcome.Added(
-                    if (array != null) List(array.length()) { array.getString(it) } else emptyList()
-                )
-            }
-            "unchanged" -> AddOutcome.Unchanged
-            else -> AddOutcome.Refused(json.optString("reason", "could not add the dependency"))
+            "added", "removed" -> EditOutcome.Written
+            "unchanged" -> EditOutcome.Unchanged
+            else -> EditOutcome.Refused(json.optString("reason", "could not edit pyproject.toml"))
         }
     }
 
